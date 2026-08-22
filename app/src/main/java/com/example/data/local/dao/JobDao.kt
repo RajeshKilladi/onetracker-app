@@ -1,0 +1,54 @@
+package com.example.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.example.data.local.model.JobEntity
+import com.example.data.local.model.JobLogEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface JobDao {
+
+    @Query("SELECT * FROM jobs ORDER BY createdAtMillis DESC")
+    fun getAllJobs(): Flow<List<JobEntity>>
+
+    @Query("SELECT * FROM jobs WHERE id = :id")
+    fun getJobById(id: Long): Flow<JobEntity?>
+
+    @Query("SELECT * FROM jobs WHERE id = :id")
+    suspend fun getJobByIdOnce(id: Long): JobEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertJob(job: JobEntity): Long
+
+    @Update
+    suspend fun updateJob(job: JobEntity)
+
+    @Query("UPDATE jobs SET status = :status, completedDateMillis = :completedDateMillis WHERE id = :id")
+    suspend fun updateJobStatus(id: Long, status: String, completedDateMillis: Long?)
+
+    @Query("DELETE FROM jobs WHERE id = :id")
+    suspend fun deleteJobById(id: Long)
+
+    // Logs
+    @Query("SELECT * FROM job_logs WHERE jobId = :jobId ORDER BY dateMillis DESC, createdAtMillis DESC")
+    fun getLogsForJob(jobId: Long): Flow<List<JobLogEntity>>
+
+    @Query("SELECT * FROM job_logs ORDER BY dateMillis DESC, createdAtMillis DESC")
+    fun getAllLogs(): Flow<List<JobLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: JobLogEntity): Long
+
+    @Update
+    suspend fun updateLog(log: JobLogEntity)
+
+    @Query("DELETE FROM job_logs WHERE id = :id")
+    suspend fun deleteLogById(id: Long)
+
+    @Query("DELETE FROM job_logs WHERE jobId = :jobId")
+    suspend fun deleteLogsForJob(jobId: Long)
+}
