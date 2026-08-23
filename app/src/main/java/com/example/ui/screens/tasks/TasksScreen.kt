@@ -648,9 +648,58 @@ private fun TaskEditorDialog(
     var selectedDueDateMillis by remember { mutableStateOf(initialDueDateMillis) }
     var selectedDueTimeString by remember { mutableStateOf(initialDueTimeString ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+
+    val hasUnsavedChanges = taskTitle != initialTitle ||
+            taskNotes != initialNotes ||
+            selectedDueDateMillis != initialDueDateMillis ||
+            selectedDueTimeString != (initialDueTimeString ?: "")
+
+    val handleAttemptDismiss = {
+        if (hasUnsavedChanges) {
+            showDiscardConfirm = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = {
+                Text(
+                    text = "Discard Changes?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("You have unsaved changes. Do you want to discard them or keep editing?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onDismiss()
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_discard_task_button")
+                ) {
+                    Text("Discard")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showDiscardConfirm = false },
+                    modifier = Modifier.testTag("cancel_discard_task_button")
+                ) {
+                    Text("Keep Editing")
+                }
+            }
+        )
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = handleAttemptDismiss,
         title = { Text(title) },
         text = {
             Column(
@@ -805,7 +854,7 @@ private fun TaskEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = handleAttemptDismiss) {
                 Text("Cancel")
             }
         }

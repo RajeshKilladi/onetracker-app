@@ -1,6 +1,6 @@
 # One Tracker 📱
 
-A modern, offline-first personal productivity and work-management Android application built with **Jetpack Compose**, **Material 3**, and **Room Database**.
+A modern, offline-first personal productivity and work-management Android application built with **Kotlin**, **Jetpack Compose**, **Material 3**, and **Room Database**.
 
 [![Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -12,49 +12,60 @@ A modern, offline-first personal productivity and work-management Android applic
 
 ## 🌟 Overview
 
-**One Tracker** brings together your deliverables, daily tasks, and repeatable workflows into a unified, clean interface:
-- **Job Tracker**: Manage complex deliverables, track milestones, log progress updates, record blockers, and monitor timelines.
-- **Tasks**: Quick-capture board for action items, due dates, priority labels, and immediate completion tracking.
+**One Tracker** brings together your deliverables, daily tasks, repeatable procedures, and progress logs into a unified, focused workspace:
+- **Job Tracker**: Track complex deliverables and projects, log daily progress notes, manage blockers, monitor deadlines, and sort/filter with a single compact top bar.
+- **Tasks**: Quick-capture board for action items, due dates, priority ratings, and immediate completion tracking.
 - **Checklists**: Reusable, repeatable standard procedure checklists with batch reset capabilities and completion metrics.
-- **About Me**: A profile and contact hub with bio, skill highlights, and direct social/email links.
+- **About Me**: Developer profile and contact card with direct links to GitHub, LinkedIn, and email.
 
 ---
 
 ## ✨ Features
 
 ### 📋 1. Job Tracker
-- **Deliverable Management**: Track ongoing projects and work items with custom priority flags (*Low*, *Medium*, *High*, *Urgent*) and statuses (*Planned*, *In Progress*, *Blocked*, *In Review*, *Completed*, *Cancelled*).
-- **Milestone & Progress Logging**: Add dated work logs and notes directly under each job deliverable.
-- **Blocker Tracking**: Mark and resolve blockers with clear resolution notes.
-- **Timeline Overview**: Set start dates and target delivery dates with intuitive date-picker dialogs.
-- **Quick Filters & Search**: Real-time search and status filter tabs for fast lookup.
+- **Unified Top Bar**:
+  - **Search**: Instant full-text search across job titles, teams, and descriptions. Expands to a dedicated search bar on tap with one-click clear.
+  - **Sort**: 4-way dropdown sort by *Deadline date*, *Last updated date*, *Creation date*, or *None*.
+  - **View Mode Switch (New)**: Toggle button positioned adjacent to Sort allowing seamless switching between:
+    - **Detailed View**: Rich project cards displaying descriptions, status badges, priority chips, target dates, latest log summaries, blocker alerts, and log count chips.
+    - **Compact View**: High-density title-only list showing job names and subtle status pills, allowing 8–10+ jobs to be visible at once.
+  - **Status Filter Bar**: Compact status overview showing live color-coded counts:
+    - **Total Jobs** (Orange, clickable to view all jobs)
+    - **In Progress** (Blue, max 99, clickable to filter)
+    - **Blocked** (Red, max 99, clickable to filter)
+    - **Completed** (Green, max 999, clickable to filter)
+  - **1-Second Long-Press Gesture**: Long-pressing (1+ second) on any status count expands the full labeled metrics overview card with overflow indicators.
+  - **Single-Tap Toggle**: Tap any status count to filter by that status; tap again to toggle off and return to the normal list.
+- **Deliverable Detail & Progress Logs**: Add dated daily progress entries, track blockers and impediments, record next steps, and inspect complete work history.
+- **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
+- **Color Accent Tags**: Color-code individual jobs for quick visual recognition.
 
 ### ⚡ 2. Tasks
 - **Rapid Task Entry**: Add new tasks with priority ratings and due dates in seconds.
-- **Single-Tap Completion**: Instant check-off with clean strikethrough animations and visual feedback.
-- **Filter Views**: Switch easily between *All*, *Pending*, and *Completed* tasks.
-- **Detailed Notes**: Attach sub-notes or descriptions to individual tasks.
+- **Single-Tap Completion**: Instant check-off with strikethrough styling and responsive state persistence.
+- **Filter Views**: Switch smoothly between *All*, *Pending*, and *Completed* tasks.
+- **Task Notes**: Attach descriptions or reference links to individual tasks.
 
 ### 🔄 3. Reusable Checklists
-- **Repeatable Workflows**: Perfect for recurring routines (e.g., release deployments, onboarding, weekly audits).
+- **Repeatable Workflows**: Designed for recurring routines (e.g., release deployments, onboarding, weekly audits).
 - **Batch Reset**: One-tap reset to clear all checkmarks for the next cycle.
-- **Live Progress Meters**: Visual progress bars and item completion counts (`X / Y completed`).
+- **Live Progress Meters**: Visual progress indicators and item completion counts (`X / Y completed`).
 - **Flexible Management**: Add, edit, or delete items within any checklist at any time.
 
 ### 👤 4. About Me
-- **Personal Profile**: Showcase your profile photo, title, and bio.
-- **Skill Badges**: Highlight core skills and competencies.
-- **Connect Links**: Quick-launch buttons for LinkedIn, GitHub, email, and personal portfolio.
+- **Profile Photo**: Displays portrait avatar with automatic fallback.
+- **Connect Links**: Quick-launch buttons for LinkedIn, GitHub, and email with one-tap copy to clipboard and browser launch.
+- **App Details**: Information on version and feature scope.
 
 ---
 
 ## 🛠️ Tech Stack & Architecture
 
-- **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3.
-- **Architecture**: MVVM (Model-View-ViewModel) with unidirectional data flow and clean repository pattern.
+- **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3).
+- **Architecture**: MVVM (Model-View-ViewModel) with unidirectional data flow and repository pattern.
 - **Concurrency & State**: Kotlin Coroutines & `StateFlow` / `collectAsStateWithLifecycle`.
 - **Local Persistence**: [Room Database](https://developer.android.com/training/data-storage/room) with SQLite, Kotlin Symbol Processing (KSP), and reactive queries.
-- **Design System**: Edge-to-edge support with custom Material 3 color palettes and typography.
+- **Design System**: Edge-to-edge layout support with dynamic Material 3 color palettes and typography.
 - **Testing**: Local JVM unit and integration testing via **Robolectric** and screenshot testing via **Roborazzi**.
 
 ---
@@ -70,25 +81,25 @@ OneTracker/
 │   │   │   │   ├── data/
 │   │   │   │   │   ├── local/
 │   │   │   │   │   │   ├── AppDatabase.kt          # Room Database definition
-│   │   │   │   │   │   ├── dao/                     # JobDao, TaskDao, ChecklistDao
-│   │   │   │   │   │   ├── model/                   # Job, Task, Checklist Entities
-│   │   │   │   │   │   └── repository/              # Repository data layer
+│   │   │   │   │   │   ├── dao/                    # JobDao, TaskDao, ChecklistDao
+│   │   │   │   │   │   ├── model/                  # Job, Task, Checklist Entities & Enums
+│   │   │   │   │   │   └── repository/             # Repository data layer
 │   │   │   │   ├── ui/
-│   │   │   │   │   ├── navigation/                  # Navigation drawer items
+│   │   │   │   │   ├── navigation/                 # Navigation drawer items
 │   │   │   │   │   ├── screens/
-│   │   │   │   │   │   ├── jobtracker/              # Job Tracker list & detail screens
-│   │   │   │   │   │   ├── tasks/                   # Tasks board screen
-│   │   │   │   │   │   ├── checklists/              # Checklist list & detail screens
-│   │   │   │   │   │   └── about/                   # About Me profile screen
-│   │   │   │   │   └── theme/                       # M3 Colors, Typography, Theme
-│   │   │   │   └── MainActivity.kt                  # Root activity & drawer navigation
+│   │   │   │   │   │   ├── jobtracker/             # Job Tracker & Job Detail screens
+│   │   │   │   │   │   ├── tasks/                  # Tasks board screen
+│   │   │   │   │   │   ├── checklists/             # Checklist list & detail screens
+│   │   │   │   │   │   └── about/                  # About Me profile screen
+│   │   │   │   │   └── theme/                      # M3 Colors, Typography, Theme
+│   │   │   │   └── MainActivity.kt                 # Root activity & drawer navigation
 │   │   │   └── res/
-│   │   │       ├── drawable/                        # Vectors, app icons & profile images
-│   │   │       └── values/                          # Strings, colors, themes
-│   │   └── test/                                    # Unit & Robolectric tests
+│   │   │       ├── drawable/                       # Vectors, app icons & profile image
+│   │   │       └── values/                         # Strings, colors, themes
+│   │   └── test/                                   # Unit & Robolectric tests
 │   └── build.gradle.kts
 ├── gradle/
-│   └── libs.versions.toml                           # Version Catalog
+│   └── libs.versions.toml                          # Version Catalog
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── README.md
@@ -106,7 +117,7 @@ OneTracker/
 ### Build & Run
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/<your-username>/one-tracker.git
+   git clone https://github.com/RajeshKilladi/one-tracker.git
    cd one-tracker
    ```
 2. **Open in Android Studio:**
@@ -124,15 +135,7 @@ To run local unit and Robolectric tests:
 
 ---
 
-## 🖼️ Profile Photo Customization
-
-To display your personal photo on the **About Me** screen:
-1. Place your portrait photo inside `app/src/main/res/drawable/`.
-2. Name the file **`img_rajesh_profile.jpg`** (or update the drawable resource reference in `AboutScreen.kt`).
-3. Rebuild the app to see your custom photo framed in the profile avatar.
-
----
-
 ## 📄 License
 
 This project is licensed under the [MIT License](LICENSE) - see the LICENSE file for details.
+

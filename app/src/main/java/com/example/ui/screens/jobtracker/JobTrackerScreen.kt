@@ -5,7 +5,10 @@ import android.widget.DatePicker
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,17 +22,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HourglassTop
@@ -38,6 +42,11 @@ import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewHeadline
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,19 +55,18 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -68,11 +76,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,10 +91,19 @@ import com.example.data.local.model.JobEntity
 import com.example.data.local.model.JobPriority
 import com.example.data.local.model.JobStatus
 import com.example.ui.theme.ChecklistTagColors
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+// Fixed Colors for the 4 status counts
+private val StatusColorTotal = Color(0xFFE65100)       // Orange
+private val StatusColorInProgress = Color(0xFF1976D2)  // Blue
+private val StatusColorBlocked = Color(0xFFD32F2F)     // Red
+private val StatusColorCompleted = Color(0xFF388E3C)   // Green
 
 @Composable
 fun JobTrackerScreen(
@@ -91,8 +111,12 @@ fun JobTrackerScreen(
     allJobs: List<JobEntity>,
     filterStatus: String,
     searchQuery: String,
+    sortOption: JobSortOption,
+    isCompactView: Boolean = false,
     onFilterChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
+    onSortChange: (JobSortOption) -> Unit,
+    onToggleCompactView: () -> Unit = {},
     onSelectJob: (Long) -> Unit,
     onCreateJob: (
         title: String,
@@ -111,6 +135,7 @@ fun JobTrackerScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingJob by remember { mutableStateOf<JobEntity?>(null) }
     var deletingJobId by remember { mutableStateOf<Long?>(null) }
+    var isStatusExpanded by remember { mutableStateOf(false) }
 
     // Counts for stats header
     val totalCount = allJobs.size
@@ -123,147 +148,54 @@ fun JobTrackerScreen(
             .fillMaxSize()
             .testTag("job_tracker_screen")
     ) {
+        // Dismiss scrim when status bar is expanded (tapping anywhere outside collapses it)
+        if (isStatusExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        isStatusExpanded = false
+                    }
+            )
+        }
+
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Top Metrics Bar (Geometric Balance)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MetricPill(
-                        label = "Total Jobs",
-                        count = totalCount,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    )
-                    MetricPill(
-                        label = "In Progress",
-                        count = inProgressCount,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    )
-                    MetricPill(
-                        label = "Blocked",
-                        count = blockedCount,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    )
-                    MetricPill(
-                        label = "Completed",
-                        count = completedCount,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
-                }
-            }
+            // New Single Unified Top Row (Search, Sort, View Toggle, Status Bar)
+            JobTrackerTopBar(
+                totalCount = totalCount,
+                inProgressCount = inProgressCount,
+                blockedCount = blockedCount,
+                completedCount = completedCount,
+                filterStatus = filterStatus,
+                searchQuery = searchQuery,
+                sortOption = sortOption,
+                isCompactView = isCompactView,
+                onFilterChange = onFilterChange,
+                onSearchChange = onSearchChange,
+                onSortChange = onSortChange,
+                onToggleCompactView = onToggleCompactView,
+                isStatusExpanded = isStatusExpanded,
+                onSetStatusExpanded = { isStatusExpanded = it }
+            )
 
-            // Search Bar & Filter Chips
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("job_search_input"),
-                    placeholder = { Text("Search jobs, teams, or descriptions...") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search Jobs",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear Search"
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Active Filter / Sort Indicator Sub-Bar if non-default
+            if (filterStatus != "ALL" || sortOption != JobSortOption.NONE || searchQuery.isNotBlank()) {
+                ActiveFilterIndicatorRow(
+                    filterStatus = filterStatus,
+                    sortOption = sortOption,
+                    searchQuery = searchQuery,
+                    onClearFilter = { onFilterChange("ALL") },
+                    onClearSort = { onSortChange(JobSortOption.NONE) },
+                    onClearSearch = { onSearchChange("") }
                 )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Horizontal Filter Chips
-                val scrollState = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    JobFilterChip(
-                        selected = filterStatus == "ALL",
-                        label = "All ($totalCount)",
-                        testTag = "job_filter_all",
-                        onClick = { onFilterChange("ALL") }
-                    )
-                    JobFilterChip(
-                        selected = filterStatus == "IN_PROGRESS",
-                        label = "In Progress ($inProgressCount)",
-                        testTag = "job_filter_in_progress",
-                        onClick = { onFilterChange("IN_PROGRESS") }
-                    )
-                    JobFilterChip(
-                        selected = filterStatus == "BLOCKED",
-                        label = "Blocked ($blockedCount)",
-                        testTag = "job_filter_blocked",
-                        onClick = { onFilterChange("BLOCKED") }
-                    )
-                    JobFilterChip(
-                        selected = filterStatus == "ON_HOLD",
-                        label = "On Hold",
-                        testTag = "job_filter_on_hold",
-                        onClick = { onFilterChange("ON_HOLD") }
-                    )
-                    JobFilterChip(
-                        selected = filterStatus == "COMPLETED",
-                        label = "Completed ($completedCount)",
-                        testTag = "job_filter_completed",
-                        onClick = { onFilterChange("COMPLETED") }
-                    )
-                }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
 
             // Jobs List or Empty State
             if (jobsWithStats.isEmpty()) {
@@ -302,13 +234,13 @@ fun JobTrackerScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (searchQuery.isNotBlank() || filterStatus != "ALL")
-                                "Try adjusting your search or filters."
+                                "Try clearing your search or status filter."
                             else
-                                "Tap '+ New Job' below to start tracking your work items and daily progress logs.",
+                                "Tap '+ New Job' below to start tracking your deliverables and daily progress logs.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 24.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -318,18 +250,30 @@ fun JobTrackerScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactView) 6.dp else 14.dp)
                 ) {
                     items(jobsWithStats, key = { it.job.id }) { item ->
-                        JobItemCard(
-                            jobWithStats = item,
-                            onClick = { onSelectJob(item.job.id) },
-                            onEdit = { editingJob = item.job },
-                            onDelete = { deletingJobId = item.job.id },
-                            onStatusChange = { newStatus ->
-                                onUpdateJobStatus(item.job.id, newStatus)
-                            }
-                        )
+                        if (isCompactView) {
+                            CompactJobItemRow(
+                                jobWithStats = item,
+                                onClick = { onSelectJob(item.job.id) },
+                                onEdit = { editingJob = item.job },
+                                onDelete = { deletingJobId = item.job.id },
+                                onStatusChange = { newStatus ->
+                                    onUpdateJobStatus(item.job.id, newStatus)
+                                }
+                            )
+                        } else {
+                            JobItemCard(
+                                jobWithStats = item,
+                                onClick = { onSelectJob(item.job.id) },
+                                onEdit = { editingJob = item.job },
+                                onDelete = { deletingJobId = item.job.id },
+                                onStatusChange = { newStatus ->
+                                    onUpdateJobStatus(item.job.id, newStatus)
+                                }
+                            )
+                        }
                     }
                     item {
                         Spacer(modifier = Modifier.height(80.dp))
@@ -441,53 +385,789 @@ fun JobTrackerScreen(
     }
 }
 
+/**
+ * Unified Top Bar Component:
+ * - Default: Search (1/4), Sort (1/4), Status Bar (1/2)
+ * - Search Expanded: 100% text field with clear/X button
+ * - Status Expanded (on 2s long press): 100% labeled status counts
+ */
 @Composable
-private fun MetricPill(
-    label: String,
-    count: Int,
-    color: Color
+private fun JobTrackerTopBar(
+    totalCount: Int,
+    inProgressCount: Int,
+    blockedCount: Int,
+    completedCount: Int,
+    filterStatus: String,
+    searchQuery: String,
+    sortOption: JobSortOption,
+    isCompactView: Boolean,
+    onFilterChange: (String) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSortChange: (JobSortOption) -> Unit,
+    onToggleCompactView: () -> Unit,
+    isStatusExpanded: Boolean,
+    onSetStatusExpanded: (Boolean) -> Unit
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+    var isSearchExpanded by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isSearchExpanded) {
+        if (isSearchExpanded) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    // If search text changed externally while collapsed, keep track
+    val hasActiveSearch = searchQuery.isNotBlank()
+
+    // Overflow checks
+    val inProgressOverflow = inProgressCount > 99
+    val blockedOverflow = blockedCount > 99
+    val totalOverflow = totalCount > 999
+    val completedOverflow = completedCount > 999
+    val hasAnyOverflow = inProgressOverflow || blockedOverflow || totalOverflow || completedOverflow
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Text(
-            text = "$count",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = color
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        when {
+            // STATE 1: Search Box Expanded (Takes full width)
+            isSearchExpanded -> {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .testTag("job_search_expanded_input"),
+                    placeholder = { Text("Search jobs, teams, or descriptions...", fontSize = 14.sp) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Jobs",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                onSearchChange("")
+                                isSearchExpanded = false
+                            },
+                            modifier = Modifier.testTag("job_search_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+            }
+
+            // STATE 2: Status Bar Expanded (Takes full width on 2s long press)
+            isStatusExpanded -> {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("job_status_bar_expanded"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Job Status Overview",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            IconButton(
+                                onClick = { onSetStatusExpanded(false) },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Collapse Status Overview",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Total Jobs (Orange) - Clickable to show all jobs
+                            ExpandedStatusItem(
+                                count = totalCount,
+                                maxLimit = 999,
+                                label = "Total Jobs",
+                                color = StatusColorTotal,
+                                isSelected = filterStatus == "ALL",
+                                isTappable = true,
+                                onClick = {
+                                    onSearchChange("")
+                                    onFilterChange("ALL")
+                                }
+                            )
+
+                            // In Progress (Blue)
+                            ExpandedStatusItem(
+                                count = inProgressCount,
+                                maxLimit = 99,
+                                label = "In Progress",
+                                color = StatusColorInProgress,
+                                isSelected = filterStatus == "IN_PROGRESS",
+                                isTappable = true,
+                                onClick = {
+                                    if (filterStatus == "IN_PROGRESS") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("IN_PROGRESS")
+                                    }
+                                }
+                            )
+
+                            // Blocked (Red)
+                            ExpandedStatusItem(
+                                count = blockedCount,
+                                maxLimit = 99,
+                                label = "Blocked",
+                                color = StatusColorBlocked,
+                                isSelected = filterStatus == "BLOCKED",
+                                isTappable = true,
+                                onClick = {
+                                    if (filterStatus == "BLOCKED") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("BLOCKED")
+                                    }
+                                }
+                            )
+
+                            // Completed (Green)
+                            ExpandedStatusItem(
+                                count = completedCount,
+                                maxLimit = 999,
+                                label = "Completed",
+                                color = StatusColorCompleted,
+                                isSelected = filterStatus == "COMPLETED",
+                                isTappable = true,
+                                onClick = {
+                                    if (filterStatus == "COMPLETED") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("COMPLETED")
+                                    }
+                                }
+                            )
+                        }
+
+                        // Overflow Warning if any count exceeds its digit limit
+                        if (hasAnyOverflow) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = buildString {
+                                        append("Count limit exceeded: ")
+                                        val items = mutableListOf<String>()
+                                        if (inProgressOverflow) items.add("In Progress (max 99)")
+                                        if (blockedOverflow) items.add("Blocked (max 99)")
+                                        if (totalOverflow) items.add("Total (max 999)")
+                                        if (completedOverflow) items.add("Completed (max 999)")
+                                        append(items.joinToString(", "))
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // STATE 3: Default Compact 3-Element Single Row (Search 1/4, Sort 1/4, Status Bar 1/2)
+            else -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 1. SEARCH BOX (~1/4 of row)
+                    Surface(
+                        onClick = { isSearchExpanded = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (hasActiveSearch) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasActiveSearch) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag("job_topbar_search_box")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search Jobs",
+                                tint = if (hasActiveSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (hasActiveSearch) searchQuery else "Search",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (hasActiveSearch) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (hasActiveSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    // 2. SORT BOX (~1/4 of row)
+                    Box(modifier = Modifier.weight(1f)) {
+                        val isSorted = sortOption != JobSortOption.NONE
+                        Surface(
+                            onClick = { showSortMenu = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSorted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSorted) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("job_topbar_sort_box")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "Sort Jobs",
+                                    tint = if (isSorted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = sortOption.shortLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSorted) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSorted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        // Dropdown with exactly 4 options
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Deadline date",
+                                        fontWeight = if (sortOption == JobSortOption.DEADLINE) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (sortOption == JobSortOption.DEADLINE) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onSortChange(JobSortOption.DEADLINE)
+                                    showSortMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Last updated date",
+                                        fontWeight = if (sortOption == JobSortOption.LAST_UPDATED) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (sortOption == JobSortOption.LAST_UPDATED) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onSortChange(JobSortOption.LAST_UPDATED)
+                                    showSortMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Creation date",
+                                        fontWeight = if (sortOption == JobSortOption.CREATION_DATE) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (sortOption == JobSortOption.CREATION_DATE) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onSortChange(JobSortOption.CREATION_DATE)
+                                    showSortMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "None",
+                                        fontWeight = if (sortOption == JobSortOption.NONE) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (sortOption == JobSortOption.NONE) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onSortChange(JobSortOption.NONE)
+                                    showSortMenu = false
+                                }
+                            )
+                        }
+                    }
+
+                    // VIEW TOGGLE BUTTON (Compact Title-Only vs Detailed Cards)
+                    Surface(
+                        onClick = onToggleCompactView,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isCompactView) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCompactView) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("job_topbar_view_toggle_button")
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isCompactView) Icons.Default.ViewAgenda else Icons.AutoMirrored.Filled.ViewList,
+                                contentDescription = if (isCompactView) "Switch to Detailed View" else "Switch to Compact Title Only View",
+                                tint = if (isCompactView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // 3. STATUS / FILTER BAR (largest share)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .weight(2f)
+                            .height(44.dp)
+                            .testTag("job_topbar_status_bar")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Total Jobs (Orange) - Clickable to filter all jobs, 1s+ long-press expands
+                            CompactStatusNumber(
+                                count = totalCount,
+                                maxLimit = 999,
+                                color = StatusColorTotal,
+                                isSelected = filterStatus == "ALL",
+                                isTappable = true,
+                                onTap = {
+                                    onSearchChange("")
+                                    onFilterChange("ALL")
+                                },
+                                onTapOrHoldLongPress = { onSetStatusExpanded(true) },
+                                testTag = "status_total_count"
+                            )
+
+                            // In Progress (Blue)
+                            CompactStatusNumber(
+                                count = inProgressCount,
+                                maxLimit = 99,
+                                color = StatusColorInProgress,
+                                isSelected = filterStatus == "IN_PROGRESS",
+                                isTappable = true,
+                                onTap = {
+                                    if (filterStatus == "IN_PROGRESS") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("IN_PROGRESS")
+                                    }
+                                },
+                                onTapOrHoldLongPress = { onSetStatusExpanded(true) },
+                                testTag = "status_in_progress_count"
+                            )
+
+                            // Blocked (Red)
+                            CompactStatusNumber(
+                                count = blockedCount,
+                                maxLimit = 99,
+                                color = StatusColorBlocked,
+                                isSelected = filterStatus == "BLOCKED",
+                                isTappable = true,
+                                onTap = {
+                                    if (filterStatus == "BLOCKED") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("BLOCKED")
+                                    }
+                                },
+                                onTapOrHoldLongPress = { onSetStatusExpanded(true) },
+                                testTag = "status_blocked_count"
+                            )
+
+                            // Completed (Green)
+                            CompactStatusNumber(
+                                count = completedCount,
+                                maxLimit = 999,
+                                color = StatusColorCompleted,
+                                isSelected = filterStatus == "COMPLETED",
+                                isTappable = true,
+                                onTap = {
+                                    if (filterStatus == "COMPLETED") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("COMPLETED")
+                                    }
+                                },
+                                onTapOrHoldLongPress = { onSetStatusExpanded(true) },
+                                testTag = "status_completed_count"
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
+/**
+ * Compact numeric pill for the default top status bar:
+ * - Renders colored count with digit limit check (99+ or 999+)
+ * - Handles 1-second long press to expand
+ * - Handles short tap for filtering
+ */
 @Composable
-private fun JobFilterChip(
-    selected: Boolean,
+private fun CompactStatusNumber(
+    count: Int,
+    maxLimit: Int,
+    color: Color,
+    isSelected: Boolean,
+    isTappable: Boolean,
+    onTap: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+    onTapOrHoldLongPress: (() -> Unit)? = null,
+    testTag: String
+) {
+    val isOverflow = count > maxLimit
+    val displayString = if (isOverflow) "$maxLimit+" else count.toString()
+    val longPressAction = onLongPress ?: onTapOrHoldLongPress ?: {}
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (isSelected) color.copy(alpha = 0.2f) else Color.Transparent
+            )
+            .statusOneSecondGesture(
+                onTap = if (isTappable) onTap else { {} },
+                onLongPress = longPressAction
+            )
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = displayString,
+                color = color,
+                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                fontSize = if (displayString.length > 2) 13.sp else 15.sp,
+                textAlign = TextAlign.Center
+            )
+            if (isOverflow) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Expanded status item displaying both count and full label
+ */
+@Composable
+private fun ExpandedStatusItem(
+    count: Int,
+    maxLimit: Int,
     label: String,
-    testTag: String,
+    color: Color,
+    isSelected: Boolean,
+    isTappable: Boolean,
     onClick: () -> Unit
 ) {
-    FilterChip(
-        selected = selected,
+    val isOverflow = count > maxLimit
+    val displayString = if (isOverflow) "$maxLimit+" else count.toString()
+
+    Surface(
         onClick = onClick,
-        label = {
+        enabled = isTappable,
+        shape = RoundedCornerShape(10.dp),
+        color = if (isSelected) color.copy(alpha = 0.15f) else Color.Transparent,
+        border = if (isSelected) BorderStroke(1.dp, color.copy(alpha = 0.5f)) else null
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = displayString,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = color
+                )
+                if (isOverflow) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = "!",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
             Text(
                 text = label,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                fontSize = 13.sp
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
             )
-        },
-        shape = RoundedCornerShape(12.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        modifier = Modifier.testTag(testTag)
-    )
+        }
+    }
+}
+
+/**
+ * Active filter / sort pill sub-row shown when non-default filter or sort is applied
+ */
+@Composable
+private fun ActiveFilterIndicatorRow(
+    filterStatus: String,
+    sortOption: JobSortOption,
+    searchQuery: String,
+    onClearFilter: () -> Unit,
+    onClearSort: () -> Unit,
+    onClearSearch: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (filterStatus != "ALL") {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Filter: ${JobStatus.fromString(filterStatus).displayName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear Filter",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clickable { onClearFilter() }
+                    )
+                }
+            }
+        }
+
+        if (sortOption != JobSortOption.NONE) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sort: ${sortOption.displayName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear Sort",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clickable { onClearSort() }
+                    )
+                }
+            }
+        }
+
+        if (searchQuery.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "\"$searchQuery\"",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear Search",
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clickable { onClearSearch() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Gesture modifier that distinguishes a tap from a 1+ second long press
+ */
+private fun Modifier.statusOneSecondGesture(
+    onTap: () -> Unit,
+    onLongPress: () -> Unit
+): Modifier = this.pointerInput(Unit) {
+    coroutineScope {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val startTime = System.currentTimeMillis()
+            var isLongPressTriggered = false
+            val longPressJob = launch {
+                delay(1000L) // 1+ seconds threshold
+                isLongPressTriggered = true
+                onLongPress()
+            }
+            val up = waitForUpOrCancellation()
+            longPressJob.cancel()
+            if (up != null && !isLongPressTriggered) {
+                val duration = System.currentTimeMillis() - startTime
+                if (duration < 1000L) {
+                    onTap()
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -791,6 +1471,137 @@ private fun JobItemCard(
     }
 }
 
+/**
+ * Compact Single-Line Job Item Row showing primarily Job Name for high density (8-10+ visible at once).
+ * The job title text is styled in its status color, giving maximum horizontal room to longer titles without status badges.
+ */
+@Composable
+private fun CompactJobItemRow(
+    jobWithStats: JobWithStats,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onStatusChange: (JobStatus) -> Unit
+) {
+    val job = jobWithStats.job
+    val tagColor = ChecklistTagColors.getOrElse(job.colorTag) { MaterialTheme.colorScheme.primary }
+    val status = try {
+        JobStatus.valueOf(job.status)
+    } catch (e: Exception) {
+        JobStatus.IN_PROGRESS
+    }
+    val statusColor = when (status) {
+        JobStatus.IN_PROGRESS -> StatusColorInProgress
+        JobStatus.BLOCKED -> StatusColorBlocked
+        JobStatus.COMPLETED -> StatusColorCompleted
+        JobStatus.ON_HOLD -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    var showMenu by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("compact_job_item_${job.id}"),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Color tag indicator pill (if set to something other than default index or subtle indicator)
+            Box(
+                modifier = Modifier
+                    .size(5.dp, 22.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(tagColor)
+            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            // Job Title colored according to status category (In Progress, Blocked, Completed, On Hold)
+            Text(
+                text = job.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = statusColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Options Menu
+            Box {
+                IconButton(
+                    onClick = { showMenu = true },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Job options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Edit Job Details") },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Mark In Progress") },
+                        leadingIcon = { Icon(Icons.Default.HourglassTop, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onStatusChange(JobStatus.IN_PROGRESS)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Mark Blocked") },
+                        leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onStatusChange(JobStatus.BLOCKED)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Mark Completed") },
+                        leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onStatusChange(JobStatus.COMPLETED)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete Job", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun StatusBadge(status: JobStatus) {
     val (containerColor, contentColor, icon) = when (status) {
@@ -889,10 +1700,68 @@ fun JobFormDialog(
     var startDateMillis by remember { mutableLongStateOf(job?.startDateMillis ?: System.currentTimeMillis()) }
     var targetEndDateMillis by remember { mutableStateOf(job?.targetEndDateMillis) }
 
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
+    // Check if user has entered or changed any data
+    val hasUnsavedChanges = if (job == null) {
+        title.isNotBlank() || description.isNotBlank() || targetEndDateMillis != null || selectedColorIndex != 0
+    } else {
+        title != job.title ||
+        description != job.description ||
+        status.name != job.status ||
+        priority.name != job.priority ||
+        startDateMillis != job.startDateMillis ||
+        targetEndDateMillis != job.targetEndDateMillis ||
+        selectedColorIndex != job.colorTag
+    }
+
+    val handleAttemptDismiss = {
+        if (hasUnsavedChanges) {
+            showDiscardConfirm = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = {
+                Text(
+                    text = "Discard Changes?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("You have unsaved changes. Do you want to discard them or keep editing?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_discard_button")
+                ) {
+                    Text("Discard")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showDiscardConfirm = false },
+                    modifier = Modifier.testTag("cancel_discard_button")
+                ) {
+                    Text("Keep Editing")
+                }
+            }
+        )
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = handleAttemptDismiss,
         title = {
             Text(
                 text = if (job == null) "Create New Job" else "Edit Job Details",
@@ -1044,19 +1913,18 @@ fun JobFormDialog(
                         ChecklistTagColors.forEachIndexed { index, color ->
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(color)
-                                    .clickable { selectedColorIndex = index }
-                                    .padding(4.dp),
+                                    .clickable { selectedColorIndex = index },
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (selectedColorIndex == index) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected Color",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -1080,14 +1948,13 @@ fun JobFormDialog(
                         )
                     }
                 },
-                enabled = title.isNotBlank(),
                 modifier = Modifier.testTag("save_job_button")
             ) {
-                Text("Save Job")
+                Text(if (job == null) "Create Job" else "Save Changes")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(onClick = handleAttemptDismiss) {
                 Text("Cancel")
             }
         }

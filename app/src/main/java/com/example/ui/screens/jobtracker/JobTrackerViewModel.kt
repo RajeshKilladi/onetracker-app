@@ -28,6 +28,13 @@ enum class JobViewTab {
     BLOCKERS
 }
 
+enum class JobSortOption(val displayName: String, val shortLabel: String) {
+    NONE("None", "Sort"),
+    DEADLINE("Deadline date", "Deadline"),
+    LAST_UPDATED("Last updated date", "Updated"),
+    CREATION_DATE("Creation date", "Created")
+}
+
 data class JobWithStats(
     val job: JobEntity,
     val logCount: Int,
@@ -38,6 +45,7 @@ data class JobWithStats(
 class JobTrackerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: JobRepository
+    private val prefs = application.getSharedPreferences("job_tracker_prefs", Application.MODE_PRIVATE)
 
     init {
         val db = AppDatabase.getInstance(application)
@@ -61,6 +69,8 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     val selectedJobId = MutableStateFlow<Long?>(null)
     val filterStatus = MutableStateFlow("ALL")
     val searchQuery = MutableStateFlow("")
+    val sortOption = MutableStateFlow(JobSortOption.NONE)
+    val isCompactView = MutableStateFlow(prefs.getBoolean("is_compact_view", false))
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val currentJob: StateFlow<JobEntity?> =
@@ -85,10 +95,10 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
         )
 
     val jobsWithStats: StateFlow<List<JobWithStats>> =
-        combine(allJobs, allLogs, filterStatus, searchQuery) { jobs, logs, statusFilter, query ->
+        combine(allJobs, allLogs, filterStatus, searchQuery, sortOption) { jobs, logs, statusFilter, query, sort ->
             val logsByJobId = logs.groupBy { it.jobId }
 
-            jobs.filter { job ->
+            val filteredList = jobs.filter { job ->
                 val matchesStatus = when (statusFilter) {
                     "ALL" -> true
                     "IN_PROGRESS" -> job.status == JobStatus.IN_PROGRESS.name
@@ -99,7 +109,8 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 val matchesQuery = if (query.isBlank()) true else {
                     job.title.contains(query, ignoreCase = true) ||
-                    job.description.contains(query, ignoreCase = true)
+                    job.description.contains(query, ignoreCase = true) ||
+                    job.companyOrTeam.contains(query, ignoreCase = true)
                 }
                 matchesStatus && matchesQuery
             }.map { job ->
@@ -112,6 +123,18 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
                     blockerCount = blockerCount,
                     latestLog = latestLog
                 )
+            }
+
+            when (sort) {
+                JobSortOption.NONE -> filteredList
+                JobSortOption.DEADLINE -> filteredList.sortedWith(
+                    compareBy<JobWithStats> { it.job.targetEndDateMillis == null }
+                        .thenBy { it.job.targetEndDateMillis ?: Long.MAX_VALUE }
+                )
+                JobSortOption.LAST_UPDATED -> filteredList.sortedByDescending { item ->
+                    maxOf(item.latestLog?.dateMillis ?: 0L, item.job.createdAtMillis)
+                }
+                JobSortOption.CREATION_DATE -> filteredList.sortedByDescending { it.job.createdAtMillis }
             }
         }.stateIn(
             scope = viewModelScope,
@@ -129,6 +152,16 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setSearchQuery(query: String) {
         searchQuery.value = query
+    }
+
+    fun setSortOption(option: JobSortOption) {
+        sortOption.value = option
+    }
+
+    fun toggleCompactView() {
+        val newValue = !isCompactView.value
+        isCompactView.value = newValue
+        prefs.edit().putBoolean("is_compact_view", newValue).apply()
     }
 
     fun createJob(

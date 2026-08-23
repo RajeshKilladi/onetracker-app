@@ -116,6 +116,8 @@ fun OneTrackerApp(
     val allJobs by jobTrackerViewModel.allJobs.collectAsStateWithLifecycle()
     val jobFilterStatus by jobTrackerViewModel.filterStatus.collectAsStateWithLifecycle()
     val jobSearchQuery by jobTrackerViewModel.searchQuery.collectAsStateWithLifecycle()
+    val jobSortOption by jobTrackerViewModel.sortOption.collectAsStateWithLifecycle()
+    val isJobCompactView by jobTrackerViewModel.isCompactView.collectAsStateWithLifecycle()
 
     val activeJobsCount = allJobs.count { it.status == "IN_PROGRESS" || it.status == "BLOCKED" }
 
@@ -372,8 +374,12 @@ fun OneTrackerApp(
                                 allJobs = allJobs,
                                 filterStatus = jobFilterStatus,
                                 searchQuery = jobSearchQuery,
+                                sortOption = jobSortOption,
+                                isCompactView = isJobCompactView,
                                 onFilterChange = { jobTrackerViewModel.setFilterStatus(it) },
                                 onSearchChange = { jobTrackerViewModel.setSearchQuery(it) },
+                                onSortChange = { jobTrackerViewModel.setSortOption(it) },
+                                onToggleCompactView = { jobTrackerViewModel.toggleCompactView() },
                                 onSelectJob = { jobTrackerViewModel.selectJob(it) },
                                 onCreateJob = { title, desc, status, priority, start, target, colorTag ->
                                     jobTrackerViewModel.createJob(title, desc, status, priority, start, target, colorTag)

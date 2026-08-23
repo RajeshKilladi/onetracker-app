@@ -68,10 +68,14 @@ fun AboutScreen(
 
     fun openUrl(url: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Could not open browser", Toast.LENGTH_SHORT).show()
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("URL", url))
+            Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -80,19 +84,24 @@ fun AboutScreen(
             val intent = Intent(Intent.ACTION_SENDTO).apply {
                 data = Uri.parse("mailto:$email")
                 putExtra(Intent.EXTRA_SUBJECT, "One Tracker Feedback")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Email", email))
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Email", email))
             Toast.makeText(context, "Email copied to clipboard", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun copyToClipboard(label: String, text: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        Toast.makeText(context, "$label copied to clipboard", Toast.LENGTH_SHORT).show()
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+            Toast.makeText(context, "$label copied to clipboard", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        }
     }
 
     Column(
@@ -118,15 +127,25 @@ fun AboutScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_rajesh_profile),
-                contentDescription = "Profile Photo of Rajesh Killadi",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .testTag("about_profile_avatar"),
-                contentScale = ContentScale.Crop
-            )
+            val painter = runCatching { painterResource(id = R.drawable.img_rajesh_profile) }.getOrNull()
+            if (painter != null) {
+                Image(
+                    painter = painter,
+                    contentDescription = "Profile Photo of Rajesh Killadi",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .testTag("about_profile_avatar"),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = "RK",
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))

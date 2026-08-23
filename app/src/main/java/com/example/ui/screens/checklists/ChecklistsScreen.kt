@@ -185,9 +185,55 @@ fun ChecklistsScreen(
         var title by remember { mutableStateOf("") }
         var description by remember { mutableStateOf("") }
         var selectedColorTag by remember { mutableIntStateOf(0) }
+        var showDiscardConfirm by remember { mutableStateOf(false) }
+
+        val hasUnsavedChanges = title.isNotBlank() || description.isNotBlank() || selectedColorTag != 0
+
+        val handleAttemptDismiss = {
+            if (hasUnsavedChanges) {
+                showDiscardConfirm = true
+            } else {
+                showCreateDialog = false
+            }
+        }
+
+        if (showDiscardConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDiscardConfirm = false },
+                title = {
+                    Text(
+                        text = "Discard Changes?",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text("You have unsaved changes. Do you want to discard them or keep editing?")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showDiscardConfirm = false
+                            showCreateDialog = false
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("confirm_discard_checklist_button")
+                    ) {
+                        Text("Discard")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { showDiscardConfirm = false },
+                        modifier = Modifier.testTag("cancel_discard_checklist_button")
+                    ) {
+                        Text("Keep Editing")
+                    }
+                }
+            )
+        }
 
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = handleAttemptDismiss,
             title = { Text("New Checklist") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -268,7 +314,7 @@ fun ChecklistsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(onClick = handleAttemptDismiss) {
                     Text("Cancel")
                 }
             }

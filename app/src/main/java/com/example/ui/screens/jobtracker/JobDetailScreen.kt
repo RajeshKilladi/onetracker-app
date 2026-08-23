@@ -1048,10 +1048,65 @@ fun LogFormDialog(
     var nextSteps by remember { mutableStateOf(log?.nextSteps ?: "") }
     var statusUpdate by remember { mutableStateOf(log?.statusUpdate ?: "ON_TRACK") }
 
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+
     val dateFormat = remember { SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()) }
 
+    val hasUnsavedChanges = if (log == null) {
+        summary.isNotBlank() || blockers.isNotBlank() || nextSteps.isNotBlank() || statusUpdate != "ON_TRACK"
+    } else {
+        summary != log.summary ||
+        blockers != log.blockers ||
+        nextSteps != log.nextSteps ||
+        statusUpdate != log.statusUpdate ||
+        dateMillis != log.dateMillis
+    }
+
+    val handleAttemptDismiss = {
+        if (hasUnsavedChanges) {
+            showDiscardConfirm = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = {
+                Text(
+                    text = "Discard Changes?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("You have unsaved changes. Do you want to discard them or keep editing?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_discard_log_button")
+                ) {
+                    Text("Discard")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showDiscardConfirm = false },
+                    modifier = Modifier.testTag("cancel_discard_log_button")
+                ) {
+                    Text("Keep Editing")
+                }
+            }
+        )
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = handleAttemptDismiss,
         title = {
             Text(
                 text = if (log == null) "New Daily Progress Log" else "Edit Progress Log",
@@ -1189,7 +1244,7 @@ fun LogFormDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(onClick = handleAttemptDismiss) {
                 Text("Cancel")
             }
         }
