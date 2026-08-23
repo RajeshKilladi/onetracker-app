@@ -1703,6 +1703,16 @@ fun JobFormDialog(
     var showDiscardConfirm by remember { mutableStateOf(false) }
 
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(150)
+        try {
+            focusRequester.requestFocus()
+        } catch (e: Exception) {
+            // Ignore if view is not attached yet
+        }
+    }
 
     // Check if user has entered or changed any data
     val hasUnsavedChanges = if (job == null) {
@@ -1784,6 +1794,7 @@ fun JobFormDialog(
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
                         .testTag("job_title_input"),
                     shape = RoundedCornerShape(12.dp)
                 )

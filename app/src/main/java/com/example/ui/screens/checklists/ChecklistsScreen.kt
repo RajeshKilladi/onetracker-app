@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -186,6 +189,16 @@ fun ChecklistsScreen(
         var description by remember { mutableStateOf("") }
         var selectedColorTag by remember { mutableIntStateOf(0) }
         var showDiscardConfirm by remember { mutableStateOf(false) }
+        val focusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(150)
+            try {
+                focusRequester.requestFocus()
+            } catch (e: Exception) {
+                // View not yet attached
+            }
+        }
 
         val hasUnsavedChanges = title.isNotBlank() || description.isNotBlank() || selectedColorTag != 0
 
@@ -245,6 +258,7 @@ fun ChecklistsScreen(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(focusRequester)
                             .testTag("new_checklist_title_input")
                     )
 
