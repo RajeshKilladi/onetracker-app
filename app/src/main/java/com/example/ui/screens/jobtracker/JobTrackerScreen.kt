@@ -28,7 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -36,17 +38,20 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PriorityHigh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Work
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewList
-import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,10 +105,10 @@ import java.util.Date
 import java.util.Locale
 
 // Fixed Colors for the 4 status counts
-private val StatusColorTotal = Color(0xFFE65100)       // Orange
-private val StatusColorInProgress = Color(0xFF1976D2)  // Blue
-private val StatusColorBlocked = Color(0xFFD32F2F)     // Red
-private val StatusColorCompleted = Color(0xFF388E3C)   // Green
+val StatusColorTotal = Color(0xFFE65100)       // Orange
+val StatusColorInProgress = Color(0xFF1976D2)  // Blue
+val StatusColorBlocked = Color(0xFFD32F2F)     // Red
+val StatusColorCompleted = Color(0xFF388E3C)   // Green
 
 @Composable
 fun JobTrackerScreen(
@@ -112,10 +117,12 @@ fun JobTrackerScreen(
     filterStatus: String,
     searchQuery: String,
     sortOption: JobSortOption,
+    groupingOption: JobGrouping = JobGrouping.NONE,
     isCompactView: Boolean = false,
     onFilterChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
     onSortChange: (JobSortOption) -> Unit,
+    onGroupingChange: (JobGrouping) -> Unit = {},
     onToggleCompactView: () -> Unit = {},
     onSelectJob: (Long) -> Unit,
     onCreateJob: (
@@ -165,7 +172,7 @@ fun JobTrackerScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // New Single Unified Top Row (Search, Sort, View Toggle, Status Bar)
+            // New Single Unified Top Row (Search, Sort, Group, View Toggle, Status Bar)
             JobTrackerTopBar(
                 totalCount = totalCount,
                 inProgressCount = inProgressCount,
@@ -174,10 +181,12 @@ fun JobTrackerScreen(
                 filterStatus = filterStatus,
                 searchQuery = searchQuery,
                 sortOption = sortOption,
+                groupingOption = groupingOption,
                 isCompactView = isCompactView,
                 onFilterChange = onFilterChange,
                 onSearchChange = onSearchChange,
                 onSortChange = onSortChange,
+                onGroupingChange = onGroupingChange,
                 onToggleCompactView = onToggleCompactView,
                 isStatusExpanded = isStatusExpanded,
                 onSetStatusExpanded = { isStatusExpanded = it }
@@ -185,14 +194,16 @@ fun JobTrackerScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Active Filter / Sort Indicator Sub-Bar if non-default
-            if (filterStatus != "ALL" || sortOption != JobSortOption.NONE || searchQuery.isNotBlank()) {
+            // Active Filter / Sort / Group Indicator Sub-Bar if non-default
+            if (filterStatus != "ALL" || sortOption != JobSortOption.NONE || groupingOption != JobGrouping.NONE || searchQuery.isNotBlank()) {
                 ActiveFilterIndicatorRow(
                     filterStatus = filterStatus,
                     sortOption = sortOption,
+                    groupingOption = groupingOption,
                     searchQuery = searchQuery,
                     onClearFilter = { onFilterChange("ALL") },
                     onClearSort = { onSortChange(JobSortOption.NONE) },
+                    onClearGrouping = { onGroupingChange(JobGrouping.NONE) },
                     onClearSearch = { onSearchChange("") }
                 )
             }
@@ -252,27 +263,282 @@ fun JobTrackerScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(if (isCompactView) 6.dp else 14.dp)
                 ) {
-                    items(jobsWithStats, key = { it.job.id }) { item ->
-                        if (isCompactView) {
-                            CompactJobItemRow(
-                                jobWithStats = item,
-                                onClick = { onSelectJob(item.job.id) },
-                                onEdit = { editingJob = item.job },
-                                onDelete = { deletingJobId = item.job.id },
-                                onStatusChange = { newStatus ->
-                                    onUpdateJobStatus(item.job.id, newStatus)
+                    when (groupingOption) {
+                        JobGrouping.NONE -> {
+                            items(jobsWithStats, key = { it.job.id }) { item ->
+                                if (isCompactView) {
+                                    CompactJobItemRow(
+                                        jobWithStats = item,
+                                        onClick = { onSelectJob(item.job.id) },
+                                        onEdit = { editingJob = item.job },
+                                        onDelete = { deletingJobId = item.job.id },
+                                        onStatusChange = { newStatus ->
+                                            onUpdateJobStatus(item.job.id, newStatus)
+                                        }
+                                    )
+                                } else {
+                                    JobItemCard(
+                                        jobWithStats = item,
+                                        onClick = { onSelectJob(item.job.id) },
+                                        onEdit = { editingJob = item.job },
+                                        onDelete = { deletingJobId = item.job.id },
+                                        onStatusChange = { newStatus ->
+                                            onUpdateJobStatus(item.job.id, newStatus)
+                                        }
+                                    )
                                 }
-                            )
-                        } else {
-                            JobItemCard(
-                                jobWithStats = item,
-                                onClick = { onSelectJob(item.job.id) },
-                                onEdit = { editingJob = item.job },
-                                onDelete = { deletingJobId = item.job.id },
-                                onStatusChange = { newStatus ->
-                                    onUpdateJobStatus(item.job.id, newStatus)
+                            }
+                        }
+
+                        JobGrouping.PRIORITY -> {
+                            val highPriorityJobs = jobsWithStats.filter { it.job.priority == JobPriority.HIGH.name }
+                            val mediumPriorityJobs = jobsWithStats.filter { it.job.priority == JobPriority.MEDIUM.name }
+                            val lowPriorityJobs = jobsWithStats.filter { it.job.priority == JobPriority.LOW.name }
+
+                            if (highPriorityJobs.isNotEmpty()) {
+                                item(key = "header_priority_high") {
+                                    JobGroupSectionHeader(
+                                        title = "High Priority",
+                                        count = highPriorityJobs.size,
+                                        color = Color(0xFFD32F2F),
+                                        icon = Icons.Default.PriorityHigh
+                                    )
                                 }
-                            )
+                                items(highPriorityJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (mediumPriorityJobs.isNotEmpty()) {
+                                item(key = "header_priority_medium") {
+                                    JobGroupSectionHeader(
+                                        title = "Medium Priority",
+                                        count = mediumPriorityJobs.size,
+                                        color = Color(0xFFF57C00),
+                                        icon = Icons.Default.Remove
+                                    )
+                                }
+                                items(mediumPriorityJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (lowPriorityJobs.isNotEmpty()) {
+                                item(key = "header_priority_low") {
+                                    JobGroupSectionHeader(
+                                        title = "Low Priority",
+                                        count = lowPriorityJobs.size,
+                                        color = Color(0xFF388E3C),
+                                        icon = Icons.Default.ArrowDownward
+                                    )
+                                }
+                                items(lowPriorityJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        JobGrouping.STATUS -> {
+                            val inProgressJobs = jobsWithStats.filter { it.job.status == JobStatus.IN_PROGRESS.name }
+                            val blockedJobs = jobsWithStats.filter { it.job.status == JobStatus.BLOCKED.name }
+                            val completedJobs = jobsWithStats.filter { it.job.status == JobStatus.COMPLETED.name }
+                            val onHoldJobs = jobsWithStats.filter { it.job.status == JobStatus.ON_HOLD.name }
+
+                            if (inProgressJobs.isNotEmpty()) {
+                                item(key = "header_status_in_progress") {
+                                    JobGroupSectionHeader(
+                                        title = "In Progress",
+                                        count = inProgressJobs.size,
+                                        color = StatusColorInProgress,
+                                        icon = Icons.Default.HourglassTop
+                                    )
+                                }
+                                items(inProgressJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (blockedJobs.isNotEmpty()) {
+                                item(key = "header_status_blocked") {
+                                    JobGroupSectionHeader(
+                                        title = "Blocked",
+                                        count = blockedJobs.size,
+                                        color = StatusColorBlocked,
+                                        icon = Icons.Default.Block
+                                    )
+                                }
+                                items(blockedJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (completedJobs.isNotEmpty()) {
+                                item(key = "header_status_completed") {
+                                    JobGroupSectionHeader(
+                                        title = "Completed",
+                                        count = completedJobs.size,
+                                        color = StatusColorCompleted,
+                                        icon = Icons.Default.CheckCircle
+                                    )
+                                }
+                                items(completedJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (onHoldJobs.isNotEmpty()) {
+                                item(key = "header_status_on_hold") {
+                                    JobGroupSectionHeader(
+                                        title = "On Hold",
+                                        count = onHoldJobs.size,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        icon = Icons.Default.PauseCircle
+                                    )
+                                }
+                                items(onHoldJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus ->
+                                                onUpdateJobStatus(item.job.id, newStatus)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     item {
@@ -400,10 +666,12 @@ private fun JobTrackerTopBar(
     filterStatus: String,
     searchQuery: String,
     sortOption: JobSortOption,
+    groupingOption: JobGrouping,
     isCompactView: Boolean,
     onFilterChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
     onSortChange: (JobSortOption) -> Unit,
+    onGroupingChange: (JobGrouping) -> Unit,
     onToggleCompactView: () -> Unit,
     isStatusExpanded: Boolean,
     onSetStatusExpanded: (Boolean) -> Unit
@@ -798,6 +1066,93 @@ private fun JobTrackerTopBar(
                         }
                     }
 
+                    // GROUP BUTTON (None, Priority, Status)
+                    Box {
+                        var showGroupMenu by remember { mutableStateOf(false) }
+                        val isGrouped = groupingOption != JobGrouping.NONE
+                        Surface(
+                            onClick = { showGroupMenu = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isGrouped) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isGrouped) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("job_topbar_group_box")
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = "Group Jobs",
+                                    tint = if (isGrouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = showGroupMenu,
+                            onDismissRequest = { showGroupMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "None",
+                                        fontWeight = if (groupingOption == JobGrouping.NONE) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (groupingOption == JobGrouping.NONE) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onGroupingChange(JobGrouping.NONE)
+                                    showGroupMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Priority (High, Medium, Low)",
+                                        fontWeight = if (groupingOption == JobGrouping.PRIORITY) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (groupingOption == JobGrouping.PRIORITY) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onGroupingChange(JobGrouping.PRIORITY)
+                                    showGroupMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Status (In Progress, Blocked, Completed)",
+                                        fontWeight = if (groupingOption == JobGrouping.STATUS) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (groupingOption == JobGrouping.STATUS) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onGroupingChange(JobGrouping.STATUS)
+                                    showGroupMenu = false
+                                }
+                            )
+                        }
+                    }
+
                     // VIEW TOGGLE BUTTON (Compact Title-Only vs Detailed Cards)
                     Surface(
                         onClick = onToggleCompactView,
@@ -1038,15 +1393,17 @@ private fun ExpandedStatusItem(
 }
 
 /**
- * Active filter / sort pill sub-row shown when non-default filter or sort is applied
+ * Active filter / sort / group pill sub-row shown when non-default filter, sort, or group is applied
  */
 @Composable
 private fun ActiveFilterIndicatorRow(
     filterStatus: String,
     sortOption: JobSortOption,
+    groupingOption: JobGrouping,
     searchQuery: String,
     onClearFilter: () -> Unit,
     onClearSort: () -> Unit,
+    onClearGrouping: () -> Unit,
     onClearSearch: () -> Unit
 ) {
     Row(
@@ -1110,6 +1467,33 @@ private fun ActiveFilterIndicatorRow(
             }
         }
 
+        if (groupingOption != JobGrouping.NONE) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Group: ${groupingOption.displayName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear Grouping",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clickable { onClearGrouping() }
+                    )
+                }
+            }
+        }
+
         if (searchQuery.isNotBlank()) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -1136,6 +1520,70 @@ private fun ActiveFilterIndicatorRow(
                             .clickable { onClearSearch() }
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Group section header for Priority or Status groupings
+ */
+@Composable
+private fun JobGroupSectionHeader(
+    title: String,
+    count: Int,
+    color: Color,
+    icon: ImageVector
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = color.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("group_header_${title.lowercase().replace(' ', '_')}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = color
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = color.copy(alpha = 0.15f)
+            ) {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = color,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    fontSize = 11.sp
+                )
             }
         }
     }
@@ -1179,11 +1627,16 @@ private fun JobItemCard(
     onStatusChange: (JobStatus) -> Unit
 ) {
     val job = jobWithStats.job
-    val tagColor = ChecklistTagColors.getOrElse(job.colorTag % ChecklistTagColors.size) { MaterialTheme.colorScheme.primary }
     var showMenu by remember { mutableStateOf(false) }
 
     val status = JobStatus.fromString(job.status)
     val priority = JobPriority.fromString(job.priority)
+    val statusColor = when (status) {
+        JobStatus.IN_PROGRESS -> StatusColorInProgress
+        JobStatus.BLOCKED -> StatusColorBlocked
+        JobStatus.COMPLETED -> StatusColorCompleted
+        JobStatus.ON_HOLD -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     val dateFormat = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
     val startDateStr = dateFormat.format(Date(job.startDateMillis))
@@ -1205,16 +1658,16 @@ private fun JobItemCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Header Row: Color bar/icon, Title, Menu
+            // Header Row: Status color bar, Title, Menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp, 36.dp)
+                        .size(8.dp, 32.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(tagColor)
+                        .background(statusColor)
                 )
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -1484,7 +1937,6 @@ private fun CompactJobItemRow(
     onStatusChange: (JobStatus) -> Unit
 ) {
     val job = jobWithStats.job
-    val tagColor = ChecklistTagColors.getOrElse(job.colorTag) { MaterialTheme.colorScheme.primary }
     val status = try {
         JobStatus.valueOf(job.status)
     } catch (e: Exception) {
@@ -1515,12 +1967,12 @@ private fun CompactJobItemRow(
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Color tag indicator pill (if set to something other than default index or subtle indicator)
+            // Status indicator pill
             Box(
                 modifier = Modifier
                     .size(5.dp, 22.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(tagColor)
+                    .background(statusColor)
             )
 
             Spacer(modifier = Modifier.width(10.dp))
@@ -1694,9 +2146,9 @@ fun JobFormDialog(
     val context = LocalContext.current
     var title by remember { mutableStateOf(job?.title ?: "") }
     var description by remember { mutableStateOf(job?.description ?: "") }
-    var status by remember { mutableStateOf(job?.let { JobStatus.fromString(it.status) } ?: JobStatus.IN_PROGRESS) }
+    val status = remember { job?.let { JobStatus.fromString(it.status) } ?: JobStatus.IN_PROGRESS }
     var priority by remember { mutableStateOf(job?.let { JobPriority.fromString(it.priority) } ?: JobPriority.MEDIUM) }
-    var selectedColorIndex by remember { mutableIntStateOf(job?.colorTag ?: 0) }
+    val selectedColorIndex = remember { job?.colorTag ?: 0 }
     var startDateMillis by remember { mutableLongStateOf(job?.startDateMillis ?: System.currentTimeMillis()) }
     var targetEndDateMillis by remember { mutableStateOf(job?.targetEndDateMillis) }
 
@@ -1716,15 +2168,13 @@ fun JobFormDialog(
 
     // Check if user has entered or changed any data
     val hasUnsavedChanges = if (job == null) {
-        title.isNotBlank() || description.isNotBlank() || targetEndDateMillis != null || selectedColorIndex != 0
+        title.isNotBlank() || description.isNotBlank() || targetEndDateMillis != null
     } else {
         title != job.title ||
         description != job.description ||
-        status.name != job.status ||
         priority.name != job.priority ||
         startDateMillis != job.startDateMillis ||
-        targetEndDateMillis != job.targetEndDateMillis ||
-        selectedColorIndex != job.colorTag
+        targetEndDateMillis != job.targetEndDateMillis
     }
 
     val handleAttemptDismiss = {
@@ -1812,48 +2262,28 @@ fun JobFormDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                // Priority Selection
-                Column {
+                // Priority Selection - Inline Beside Label to save vertical space
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "Priority",
+                        text = "Priority:",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         JobPriority.values().forEach { p ->
                             FilterChip(
                                 selected = priority == p,
                                 onClick = { priority = p },
-                                label = { Text(p.displayName) },
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Status Selection
-                Column {
-                    Text(
-                        text = "Status",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(JobStatus.IN_PROGRESS, JobStatus.BLOCKED, JobStatus.COMPLETED).forEach { s ->
-                            FilterChip(
-                                selected = status == s,
-                                onClick = { status = s },
-                                label = { Text(s.displayName, fontSize = 12.sp) },
+                                label = { Text(p.displayName, fontSize = 12.sp) },
                                 shape = RoundedCornerShape(10.dp)
                             )
                         }
@@ -1904,41 +2334,6 @@ fun JobFormDialog(
                             }
                         ) {
                             Text(if (targetEndDateMillis == null) "Set Date" else "Change")
-                        }
-                    }
-                }
-
-                // Color Tag Picker
-                Column {
-                    Text(
-                        text = "Accent Color",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ChecklistTagColors.forEachIndexed { index, color ->
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .clickable { selectedColorIndex = index },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selectedColorIndex == index) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected Color",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
                         }
                     }
                 }

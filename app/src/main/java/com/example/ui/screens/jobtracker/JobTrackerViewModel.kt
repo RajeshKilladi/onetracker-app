@@ -35,6 +35,12 @@ enum class JobSortOption(val displayName: String, val shortLabel: String) {
     CREATION_DATE("Creation date", "Created")
 }
 
+enum class JobGrouping(val displayName: String, val shortLabel: String) {
+    NONE("None", "Group"),
+    PRIORITY("Priority", "Priority"),
+    STATUS("Status", "Status")
+}
+
 data class JobWithStats(
     val job: JobEntity,
     val logCount: Int,
@@ -70,6 +76,7 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     val filterStatus = MutableStateFlow("ALL")
     val searchQuery = MutableStateFlow("")
     val sortOption = MutableStateFlow(JobSortOption.NONE)
+    val groupingOption = MutableStateFlow(JobGrouping.NONE)
     val isCompactView = MutableStateFlow(prefs.getBoolean("is_compact_view", false))
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -156,6 +163,10 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setSortOption(option: JobSortOption) {
         sortOption.value = option
+    }
+
+    fun setGroupingOption(option: JobGrouping) {
+        groupingOption.value = option
     }
 
     fun toggleCompactView() {

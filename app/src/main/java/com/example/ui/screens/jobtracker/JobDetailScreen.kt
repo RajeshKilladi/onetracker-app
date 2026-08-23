@@ -123,9 +123,14 @@ fun JobDetailScreen(
     // Calendar selected date filter
     var calendarSelectedDayMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val tagColor = ChecklistTagColors.getOrElse(job.colorTag % ChecklistTagColors.size) { MaterialTheme.colorScheme.primary }
     val status = JobStatus.fromString(job.status)
     val priority = JobPriority.fromString(job.priority)
+    val statusColor = when (status) {
+        JobStatus.IN_PROGRESS -> StatusColorInProgress
+        JobStatus.BLOCKED -> StatusColorBlocked
+        JobStatus.COMPLETED -> StatusColorCompleted
+        JobStatus.ON_HOLD -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
     val startDateStr = dateFormat.format(Date(job.startDateMillis))
@@ -286,13 +291,13 @@ fun JobDetailScreen(
                         Spacer(modifier = Modifier.weight(1f))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = tagColor.copy(alpha = 0.15f)
+                            color = statusColor.copy(alpha = 0.15f)
                         ) {
                             Text(
                                 text = "${logs.size} total logs",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = tagColor,
+                                color = statusColor,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
