@@ -76,7 +76,13 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     val filterStatus = MutableStateFlow("ALL")
     val searchQuery = MutableStateFlow("")
     val sortOption = MutableStateFlow(JobSortOption.NONE)
-    val groupingOption = MutableStateFlow(JobGrouping.NONE)
+    val groupingOption = MutableStateFlow(
+        try {
+            JobGrouping.valueOf(prefs.getString("job_grouping_option", JobGrouping.PRIORITY.name) ?: JobGrouping.PRIORITY.name)
+        } catch (e: Exception) {
+            JobGrouping.PRIORITY
+        }
+    )
     val isCompactView = MutableStateFlow(prefs.getBoolean("is_compact_view", false))
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,6 +173,7 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setGroupingOption(option: JobGrouping) {
         groupingOption.value = option
+        prefs.edit().putString("job_grouping_option", option.name).apply()
     }
 
     fun toggleCompactView() {

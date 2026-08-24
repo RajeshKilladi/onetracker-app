@@ -117,7 +117,7 @@ fun JobTrackerScreen(
     filterStatus: String,
     searchQuery: String,
     sortOption: JobSortOption,
-    groupingOption: JobGrouping = JobGrouping.NONE,
+    groupingOption: JobGrouping = JobGrouping.PRIORITY,
     isCompactView: Boolean = false,
     onFilterChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -1102,23 +1102,6 @@ private fun JobTrackerTopBar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "None",
-                                        fontWeight = if (groupingOption == JobGrouping.NONE) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (groupingOption == JobGrouping.NONE) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                onClick = {
-                                    onGroupingChange(JobGrouping.NONE)
-                                    showGroupMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
                                         text = "Priority (High, Medium, Low)",
                                         fontWeight = if (groupingOption == JobGrouping.PRIORITY) FontWeight.Bold else FontWeight.Normal
                                     )
@@ -1147,6 +1130,23 @@ private fun JobTrackerTopBar(
                                 },
                                 onClick = {
                                     onGroupingChange(JobGrouping.STATUS)
+                                    showGroupMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "None",
+                                        fontWeight = if (groupingOption == JobGrouping.NONE) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (groupingOption == JobGrouping.NONE) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                onClick = {
+                                    onGroupingChange(JobGrouping.NONE)
                                     showGroupMenu = false
                                 }
                             )
