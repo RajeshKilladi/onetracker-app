@@ -4,17 +4,25 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.ChecklistDao
 import com.example.data.local.dao.JobDao
+import com.example.data.local.dao.NoteDao
 import com.example.data.local.dao.TaskDao
+import com.example.data.local.dao.WorkBlockSessionDao
+import com.example.data.local.dao.WorkBlockTemplateDao
 import com.example.data.local.model.ChecklistEntity
 import com.example.data.local.model.ChecklistItemEntity
 import com.example.data.local.model.JobEntity
 import com.example.data.local.model.JobLogEntity
 import com.example.data.local.model.JobPriority
 import com.example.data.local.model.JobStatus
+import com.example.data.local.model.NoteEntity
 import com.example.data.local.model.TaskEntity
+import com.example.data.local.model.TemplateCycle
+import com.example.data.local.model.WorkBlockSession
+import com.example.data.local.model.WorkBlockTemplate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,9 +33,13 @@ import kotlinx.coroutines.launch
         ChecklistItemEntity::class,
         TaskEntity::class,
         JobEntity::class,
-        JobLogEntity::class
+        JobLogEntity::class,
+        NoteEntity::class,
+        WorkBlockTemplate::class,
+        TemplateCycle::class,
+        WorkBlockSession::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,10 +47,123 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun checklistDao(): ChecklistDao
     abstract fun taskDao(): TaskDao
     abstract fun jobDao(): JobDao
+    abstract fun noteDao(): NoteDao
+    abstract fun workBlockTemplateDao(): WorkBlockTemplateDao
+    abstract fun workBlockSessionDao(): WorkBlockSessionDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        /**
+         * Room Database Migration from version 2 to 3.
+         * Creates the `notes` table with optional foreign key relations to `jobs` and `tasks` (onDelete = SET_NULL).
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `colorTag` INTEGER,
+                        `isPinned` INTEGER NOT NULL DEFAULT 0,
+                        `linkedJobId` INTEGER,
+                        `linkedTaskId` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`linkedJobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                        FOREIGN KEY(`linkedTaskId`) REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notes_linkedJobId` ON `notes` (`linkedJobId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notes_linkedTaskId` ON `notes` (`linkedTaskId`)")
+            }
+        }
+
+        /**
+         * Room Database Migration from version 3 to 4.
+         * Creates `work_block_templates`, `template_cycles`, and `work_block_sessions` tables,
+         * and pre-seeds the default "OneT Work Block" 5-cycle template.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `work_block_templates` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `isDefault` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `template_cycles` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `templateId` INTEGER NOT NULL,
+                        `cycleIndex` INTEGER NOT NULL,
+                        `focusMinutes` INTEGER NOT NULL,
+                        `restMinutes` INTEGER NOT NULL,
+                        FOREIGN KEY(`templateId`) REFERENCES `work_block_templates`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_template_cycles_templateId` ON `template_cycles` (`templateId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `work_block_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `templateId` INTEGER NOT NULL,
+                        `linkedJobId` INTEGER,
+                        `linkedTaskId` INTEGER,
+                        `status` TEXT NOT NULL,
+                        `currentCycleIndex` INTEGER NOT NULL,
+                        `currentIntervalType` TEXT NOT NULL,
+                        `remainingSecondsInInterval` INTEGER NOT NULL,
+                        `awaitingAcknowledgment` INTEGER NOT NULL DEFAULT 0,
+                        `startedAt` INTEGER NOT NULL,
+                        `completedAt` INTEGER,
+                        FOREIGN KEY(`templateId`) REFERENCES `work_block_templates`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`linkedJobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                        FOREIGN KEY(`linkedTaskId`) REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_block_sessions_templateId` ON `work_block_sessions` (`templateId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_block_sessions_linkedJobId` ON `work_block_sessions` (`linkedJobId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_block_sessions_linkedTaskId` ON `work_block_sessions` (`linkedTaskId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_block_sessions_status` ON `work_block_sessions` (`status`)")
+
+                // Pre-seed "OneT Work Block" default template
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    "INSERT INTO `work_block_templates` (`name`, `isDefault`, `createdAt`) VALUES ('OneT Work Block', 1, $now)"
+                )
+                // Retrieve the inserted template ID
+                val cursor = db.query("SELECT `id` FROM `work_block_templates` WHERE `name` = 'OneT Work Block' LIMIT 1")
+                if (cursor.moveToFirst()) {
+                    val templateId = cursor.getLong(0)
+                    // Insert the 5 cycles:
+                    // Cycle 1: 24 focus / 7 rest
+                    // Cycle 2: 34 focus / 7 rest
+                    // Cycle 3: 24 focus / 6 rest
+                    // Cycle 4: 24 focus / 10 rest
+                    // Cycle 5: 14 focus / 0 rest
+                    db.execSQL("INSERT INTO `template_cycles` (`templateId`, `cycleIndex`, `focusMinutes`, `restMinutes`) VALUES ($templateId, 1, 24, 7)")
+                    db.execSQL("INSERT INTO `template_cycles` (`templateId`, `cycleIndex`, `focusMinutes`, `restMinutes`) VALUES ($templateId, 2, 34, 7)")
+                    db.execSQL("INSERT INTO `template_cycles` (`templateId`, `cycleIndex`, `focusMinutes`, `restMinutes`) VALUES ($templateId, 3, 24, 6)")
+                    db.execSQL("INSERT INTO `template_cycles` (`templateId`, `cycleIndex`, `focusMinutes`, `restMinutes`) VALUES ($templateId, 4, 24, 10)")
+                    db.execSQL("INSERT INTO `template_cycles` (`templateId`, `cycleIndex`, `focusMinutes`, `restMinutes`) VALUES ($templateId, 5, 14, 0)")
+                }
+                cursor.close()
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -47,10 +172,11 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "one_tracker.db"
                 )
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        // Seed initial handy checklists, tasks, and jobs for single user
+                        // Seed initial handy checklists, tasks, jobs, notes, and default work block template
                         CoroutineScope(Dispatchers.IO).launch {
                             val database = getInstance(context)
                             seedInitialData(database)
@@ -245,6 +371,51 @@ abstract class AppDatabase : RoomDatabase() {
                     statusUpdate = "MILESTONE_MET"
                 )
             )
+
+            // Seed Initial Notes
+            val noteDao = db.noteDao()
+            noteDao.insertNote(
+                NoteEntity(
+                    title = "Architecture Guidelines & Principles",
+                    content = "**Core Architecture Rules:**\n- Always use Kotlin Coroutines and StateFlow\n- Keep ViewModels decoupled from UI rendering\n- *Markdown formatting supported* in Notes\n- Mutually exclusive linking to Jobs or Tasks",
+                    colorTag = 0,
+                    isPinned = true,
+                    linkedJobId = job1Id,
+                    linkedTaskId = null
+                )
+            )
+            noteDao.insertNote(
+                NoteEntity(
+                    title = "Meeting Takeaways: Roadmap Sync",
+                    content = "- Q3 deliverables on track for September launch\n- Performance profiling complete with **0 jank frames**\n- Need to verify database migrations on upgrade",
+                    colorTag = 1,
+                    isPinned = false,
+                    linkedJobId = null,
+                    linkedTaskId = null
+                )
+            )
+
+            // Seed Pre-Seeded Default Work Block Template: "OneT Work Block"
+            val templateDao = db.workBlockTemplateDao()
+            val existingDefault = templateDao.getDefaultTemplateWithCycles()
+            if (existingDefault == null) {
+                val templateId = templateDao.insertTemplate(
+                    WorkBlockTemplate(
+                        name = "OneT Work Block",
+                        isDefault = true,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+                templateDao.insertCycles(
+                    listOf(
+                        TemplateCycle(templateId = templateId, cycleIndex = 1, focusMinutes = 24, restMinutes = 7),
+                        TemplateCycle(templateId = templateId, cycleIndex = 2, focusMinutes = 34, restMinutes = 7),
+                        TemplateCycle(templateId = templateId, cycleIndex = 3, focusMinutes = 24, restMinutes = 6),
+                        TemplateCycle(templateId = templateId, cycleIndex = 4, focusMinutes = 24, restMinutes = 10),
+                        TemplateCycle(templateId = templateId, cycleIndex = 5, focusMinutes = 14, restMinutes = 0)
+                    )
+                )
+            }
         }
     }
 }

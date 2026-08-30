@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,8 +63,17 @@ import com.example.ui.screens.checklists.ChecklistsViewModel
 import com.example.ui.screens.jobtracker.JobDetailScreen
 import com.example.ui.screens.jobtracker.JobTrackerScreen
 import com.example.ui.screens.jobtracker.JobTrackerViewModel
+import com.example.ui.screens.notes.NotesScreen
+import com.example.ui.screens.notes.NotesViewModel
 import com.example.ui.screens.tasks.TasksScreen
 import com.example.ui.screens.tasks.TasksViewModel
+import com.example.ui.screens.workblocks.ActiveWorkBlockScreen
+import com.example.ui.screens.workblocks.ActiveWorkBlockViewModel
+import com.example.ui.screens.workblocks.CustomTemplateEditorScreen
+import com.example.ui.screens.workblocks.StartWorkBlockSheet
+import com.example.ui.screens.workblocks.WorkBlockHistoryScreen
+import com.example.ui.screens.workblocks.WorkBlockHistoryViewModel
+import com.example.ui.screens.workblocks.WorkBlockTemplateViewModel
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.launch
 
@@ -72,6 +82,10 @@ class MainActivity : ComponentActivity() {
     private val checklistsViewModel: ChecklistsViewModel by viewModels()
     private val tasksViewModel: TasksViewModel by viewModels()
     private val jobTrackerViewModel: JobTrackerViewModel by viewModels()
+    private val notesViewModel: NotesViewModel by viewModels()
+    private val workBlockHistoryViewModel: WorkBlockHistoryViewModel by viewModels()
+    private val activeWorkBlockViewModel: ActiveWorkBlockViewModel by viewModels()
+    private val workBlockTemplateViewModel: WorkBlockTemplateViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +95,11 @@ class MainActivity : ComponentActivity() {
                 OneTrackerApp(
                     checklistsViewModel = checklistsViewModel,
                     tasksViewModel = tasksViewModel,
-                    jobTrackerViewModel = jobTrackerViewModel
+                    jobTrackerViewModel = jobTrackerViewModel,
+                    notesViewModel = notesViewModel,
+                    workBlockHistoryViewModel = workBlockHistoryViewModel,
+                    activeWorkBlockViewModel = activeWorkBlockViewModel,
+                    workBlockTemplateViewModel = workBlockTemplateViewModel
                 )
             }
         }
@@ -93,7 +111,11 @@ class MainActivity : ComponentActivity() {
 fun OneTrackerApp(
     checklistsViewModel: ChecklistsViewModel,
     tasksViewModel: TasksViewModel,
-    jobTrackerViewModel: JobTrackerViewModel
+    jobTrackerViewModel: JobTrackerViewModel,
+    notesViewModel: NotesViewModel,
+    workBlockHistoryViewModel: WorkBlockHistoryViewModel,
+    activeWorkBlockViewModel: ActiveWorkBlockViewModel,
+    workBlockTemplateViewModel: WorkBlockTemplateViewModel
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -120,7 +142,58 @@ fun OneTrackerApp(
     val jobGroupingOption by jobTrackerViewModel.groupingOption.collectAsStateWithLifecycle()
     val isJobCompactView by jobTrackerViewModel.isCompactView.collectAsStateWithLifecycle()
 
+    val allNotes by notesViewModel.allNotes.collectAsStateWithLifecycle()
+    val notesWithLinks by notesViewModel.notesWithLinks.collectAsStateWithLifecycle()
+    val noteSearchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
+    val noteFilterOption by notesViewModel.filterOption.collectAsStateWithLifecycle()
+    val noteSortOption by notesViewModel.sortOption.collectAsStateWithLifecycle()
+    val currentJobNotes by notesViewModel.getNotesForJob(selectedJobId ?: -1).collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val workBlockHistoryUiState by workBlockHistoryViewModel.uiState.collectAsStateWithLifecycle()
+    val activeWorkBlockUiState by activeWorkBlockViewModel.uiState.collectAsStateWithLifecycle()
+    val workBlockTemplates by workBlockTemplateViewModel.allTemplates.collectAsStateWithLifecycle()
+
+    var isViewingCustomTemplateEditor by remember { mutableStateOf(false) }
+    var showStartWorkBlockSheet by remember { mutableStateOf(false) }
+    var isViewingActiveFocusScreen by remember { mutableStateOf(false) }
+
     val activeJobsCount = allJobs.count { it.status == "IN_PROGRESS" || it.status == "BLOCKED" }
+    val allTasksList = remember(activeTasks, completedTasks) { activeTasks + completedTasks }
+
+    // If an active session is in progress and user opened the app into active focus screen
+    if (isViewingActiveFocusScreen && activeWorkBlockUiState.sessionWithRelations != null) {
+        ActiveWorkBlockScreen(
+            uiState = activeWorkBlockUiState,
+            onTogglePlayPause = { activeWorkBlockViewModel.togglePlayPause() },
+            onAcknowledgeAndContinue = { activeWorkBlockViewModel.acknowledgeAndContinue() },
+            onAbandonSession = {
+                activeWorkBlockViewModel.abandonSession {
+                    isViewingActiveFocusScreen = false
+                }
+            },
+            onSessionFinished = {
+                isViewingActiveFocusScreen = false
+            }
+        )
+        return
+    }
+
+    if (isViewingCustomTemplateEditor) {
+        CustomTemplateEditorScreen(
+            onNavigateBack = { isViewingCustomTemplateEditor = false },
+            onSaveTemplate = { name, cycles ->
+                workBlockTemplateViewModel.saveCustomTemplate(
+                    name = name,
+                    cycles = cycles,
+                    onSuccess = {
+                        isViewingCustomTemplateEditor = false
+                    },
+                    onError = { /* Error handled in VM / dialog */ }
+                )
+            }
+        )
+        return
+    }
 
     // Handle Android system back press
     val isViewingDetail = (currentNavScreen == NavDrawerItem.CHECKLISTS && selectedChecklistId != null) ||
@@ -195,7 +268,7 @@ fun OneTrackerApp(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Navigation Items (Ordered 1 to 5)
+                // Navigation Items
                 NavDrawerItem.values().forEach { item ->
                     val isSelected = currentNavScreen == item && !isViewingDetail
                     NavigationDrawerItem(
@@ -241,6 +314,32 @@ fun OneTrackerApp(
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
+                            } else if (item == NavDrawerItem.NOTES && allNotes.isNotEmpty()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = "${allNotes.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else if (item == NavDrawerItem.WORK_BLOCKS && workBlockHistoryUiState.activeSession != null) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFFF2E88)
+                                ) {
+                                    Text(
+                                        text = "ACTIVE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         },
                         selected = isSelected,
@@ -278,6 +377,7 @@ fun OneTrackerApp(
             JobDetailScreen(
                 job = currentJob!!,
                 logs = currentJobLogs,
+                notes = currentJobNotes,
                 onBack = { jobTrackerViewModel.selectJob(null) },
                 onUpdateJob = { updated -> jobTrackerViewModel.updateJob(updated) },
                 onUpdateJobStatus = { status -> jobTrackerViewModel.updateJobStatus(currentJob!!.id, status) },
@@ -286,7 +386,13 @@ fun OneTrackerApp(
                     jobTrackerViewModel.addLog(currentJob!!.id, dateMillis, summary, blockers, nextSteps, statusUpdate)
                 },
                 onUpdateLog = { updatedLog -> jobTrackerViewModel.updateLog(updatedLog) },
-                onDeleteLog = { logId -> jobTrackerViewModel.deleteLog(logId) }
+                onDeleteLog = { logId -> jobTrackerViewModel.deleteLog(logId) },
+                onCreateNote = { title, content, colorTag, isPinned, jobId, taskId ->
+                    notesViewModel.createNote(title, content, colorTag, isPinned, jobId, taskId)
+                },
+                onUpdateNote = { notesViewModel.updateNote(it) },
+                onDeleteNote = { notesViewModel.deleteNote(it) },
+                onTogglePinNote = { id, pin -> notesViewModel.togglePin(id, pin) }
             )
         }
         // If viewing Checklist Detail, render detail screen with its dedicated top bar
@@ -304,6 +410,22 @@ fun OneTrackerApp(
                 onDeleteCompleted = { checklistsViewModel.deleteCompletedItems(currentChecklist!!.id) },
                 onUpdateChecklist = { updated -> checklistsViewModel.updateChecklist(updated) },
                 onDeleteChecklist = { id -> checklistsViewModel.deleteChecklist(id) }
+            )
+        } else if (currentNavScreen == NavDrawerItem.WORK_BLOCKS) {
+            // Work Blocks Feature Screen
+            WorkBlockHistoryScreen(
+                uiState = workBlockHistoryUiState,
+                onMenuClick = { coroutineScope.launch { drawerState.open() } },
+                onStartNewClick = { showStartWorkBlockSheet = true },
+                onResumeActiveSession = { isViewingActiveFocusScreen = true },
+                onDeleteSession = { sessionId -> workBlockHistoryViewModel.deleteSession(sessionId) },
+                onNavigateToJob = { jobId ->
+                    jobTrackerViewModel.selectJob(jobId)
+                    currentNavScreen = NavDrawerItem.JOB_TRACKER
+                },
+                onNavigateToTask = {
+                    currentNavScreen = NavDrawerItem.TASKS
+                }
             )
         } else {
             // Main Top Scaffold with Hamburger Menu
@@ -396,6 +518,7 @@ fun OneTrackerApp(
                             TasksScreen(
                                 activeTasks = activeTasks,
                                 completedTasks = completedTasks,
+                                allNotes = allNotes,
                                 onCreateTask = { title, notes, dueDateMillis, dueTimeString ->
                                     tasksViewModel.createTask(title, notes, dueDateMillis, dueTimeString)
                                 },
@@ -413,6 +536,38 @@ fun OneTrackerApp(
                                 },
                                 onClearCompleted = {
                                     tasksViewModel.clearCompletedTasks()
+                                },
+                                onCreateNote = { title, content, colorTag, isPinned, jobId, taskId ->
+                                    notesViewModel.createNote(title, content, colorTag, isPinned, jobId, taskId)
+                                },
+                                onUpdateNote = { notesViewModel.updateNote(it) },
+                                onDeleteNote = { notesViewModel.deleteNote(it) },
+                                onTogglePinNote = { id, pin -> notesViewModel.togglePin(id, pin) }
+                            )
+                        }
+                        NavDrawerItem.NOTES -> {
+                            NotesScreen(
+                                notesWithLinks = notesWithLinks,
+                                availableJobs = allJobs,
+                                availableTasks = allTasksList,
+                                searchQuery = noteSearchQuery,
+                                filterOption = noteFilterOption,
+                                sortOption = noteSortOption,
+                                onSearchChange = { notesViewModel.setSearchQuery(it) },
+                                onFilterChange = { notesViewModel.setFilter(it) },
+                                onSortChange = { notesViewModel.setSortOption(it) },
+                                onCreateNote = { title, content, colorTag, isPinned, linkedJobId, linkedTaskId ->
+                                    notesViewModel.createNote(title, content, colorTag, isPinned, linkedJobId, linkedTaskId)
+                                },
+                                onUpdateNote = { notesViewModel.updateNote(it) },
+                                onDeleteNote = { notesViewModel.deleteNote(it) },
+                                onTogglePin = { id, pin -> notesViewModel.togglePin(id, pin) },
+                                onNavigateToJob = { jobId ->
+                                    jobTrackerViewModel.selectJob(jobId)
+                                    currentNavScreen = NavDrawerItem.JOB_TRACKER
+                                },
+                                onNavigateToTasks = {
+                                    currentNavScreen = NavDrawerItem.TASKS
                                 }
                             )
                         }
@@ -433,6 +588,9 @@ fun OneTrackerApp(
                                 }
                             )
                         }
+                        NavDrawerItem.WORK_BLOCKS -> {
+                            // Handled above in dedicated screen layout
+                        }
                         NavDrawerItem.ABOUT_ME -> {
                             AboutScreen()
                         }
@@ -441,4 +599,25 @@ fun OneTrackerApp(
             }
         }
     }
+
+    // Modal Bottom Sheet for Starting a New Work Block
+    if (showStartWorkBlockSheet) {
+        StartWorkBlockSheet(
+            templates = workBlockTemplates,
+            availableJobs = allJobs,
+            availableTasks = allTasksList,
+            onDismiss = { showStartWorkBlockSheet = false },
+            onStartSession = { templateId, linkedJobId, linkedTaskId ->
+                activeWorkBlockViewModel.startNewSession(templateId, linkedJobId, linkedTaskId) {
+                    showStartWorkBlockSheet = false
+                    isViewingActiveFocusScreen = true
+                }
+            },
+            onOpenCustomTemplateEditor = {
+                showStartWorkBlockSheet = false
+                isViewingCustomTemplateEditor = true
+            }
+        )
+    }
 }
+

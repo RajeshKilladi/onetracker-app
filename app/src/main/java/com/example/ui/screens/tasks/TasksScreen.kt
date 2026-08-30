@@ -33,14 +33,17 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -54,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -83,7 +87,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.model.NoteEntity
 import com.example.data.local.model.TaskEntity
+import com.example.ui.screens.notes.NoteEditorDialog
+import com.example.ui.screens.notes.stripMarkdown
+import com.example.ui.theme.ChecklistTagColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -100,6 +108,11 @@ fun TasksScreen(
     onUpdateTask: (TaskEntity) -> Unit,
     onDeleteTask: (taskId: Long) -> Unit,
     onClearCompleted: () -> Unit,
+    allNotes: List<NoteEntity> = emptyList(),
+    onCreateNote: (title: String, content: String, colorTag: Int?, isPinned: Boolean, linkedJobId: Long?, linkedTaskId: Long?) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateNote: (NoteEntity) -> Unit = {},
+    onDeleteNote: (Long) -> Unit = {},
+    onTogglePinNote: (Long, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var showAddTaskSheet by remember { mutableStateOf(false) }
@@ -107,6 +120,14 @@ fun TasksScreen(
     var taskToDelete by remember { mutableStateOf<TaskEntity?>(null) }
     var isCompletedSectionExpanded by remember { mutableStateOf(true) }
     var showClearCompletedDialog by remember { mutableStateOf(false) }
+
+    var showAddNoteForTaskId by remember { mutableStateOf<Long?>(null) }
+    var noteToEdit by remember { mutableStateOf<NoteEntity?>(null) }
+    var noteToDelete by remember { mutableStateOf<NoteEntity?>(null) }
+
+    val linkedNotesByTaskId = remember(allNotes) {
+        allNotes.filter { it.linkedTaskId != null }.groupBy { it.linkedTaskId!! }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -251,8 +272,10 @@ fun TasksScreen(
                 }
             } else {
                 items(activeTasks, key = { it.id }) { task ->
+                    val taskNotes = linkedNotesByTaskId[task.id] ?: emptyList()
                     ActiveTaskItem(
                         task = task,
+                        linkedNotesCount = taskNotes.size,
                         onComplete = { onCompleteTask(task.id) },
                         onClick = { taskToEdit = task },
                         onDelete = { taskToDelete = task }
@@ -299,8 +322,10 @@ fun TasksScreen(
 
                 if (isCompletedSectionExpanded) {
                     items(completedTasks, key = { it.id }) { task ->
+                        val taskNotes = linkedNotesByTaskId[task.id] ?: emptyList()
                         CompletedTaskItem(
                             task = task,
+                            linkedNotesCount = taskNotes.size,
                             onRevive = { onReviveTask(task.id) },
                             onClick = { taskToEdit = task },
                             onDelete = { taskToDelete = task }
@@ -335,6 +360,7 @@ fun TasksScreen(
     // Edit Task Dialog
     if (taskToEdit != null) {
         val target = taskToEdit!!
+        val taskNotes = linkedNotesByTaskId[target.id] ?: emptyList()
         TaskEditorDialog(
             title = "Edit Task",
             initialTitle = target.title,
@@ -342,6 +368,12 @@ fun TasksScreen(
             initialDueDateMillis = target.dueDateMillis,
             initialDueTimeString = target.dueTimeString,
             confirmButtonText = "Update",
+            taskId = target.id,
+            linkedNotes = taskNotes,
+            onAddNoteForTask = { showAddNoteForTaskId = target.id },
+            onEditNote = { noteToEdit = it },
+            onDeleteNote = { noteToDelete = it },
+            onTogglePinNote = onTogglePinNote,
             onDismiss = { taskToEdit = null },
             onConfirm = { title, notes, dueDateMillis, dueTimeString ->
                 onUpdateTask(
@@ -413,11 +445,72 @@ fun TasksScreen(
             }
         )
     }
+
+    // Add Note for Task Dialog
+    showAddNoteForTaskId?.let { taskId ->
+        NoteEditorDialog(
+            prefillTaskId = taskId,
+            onDismiss = { showAddNoteForTaskId = null },
+            onSave = { title, content, colorTag, isPinned, linkedJobId, linkedTaskId ->
+                onCreateNote(title, content, colorTag, isPinned, linkedJobId, linkedTaskId)
+                showAddNoteForTaskId = null
+            }
+        )
+    }
+
+    // Edit Linked Note Dialog
+    noteToEdit?.let { note ->
+        NoteEditorDialog(
+            noteToEdit = note,
+            prefillTaskId = note.linkedTaskId,
+            prefillJobId = note.linkedJobId,
+            onDismiss = { noteToEdit = null },
+            onSave = { title, content, colorTag, isPinned, linkedJobId, linkedTaskId ->
+                onUpdateNote(
+                    note.copy(
+                        title = title,
+                        content = content,
+                        colorTag = colorTag,
+                        isPinned = isPinned,
+                        linkedJobId = linkedJobId,
+                        linkedTaskId = linkedTaskId
+                    )
+                )
+                noteToEdit = null
+            }
+        )
+    }
+
+    // Delete Linked Note Confirmation Dialog
+    noteToDelete?.let { note ->
+        AlertDialog(
+            onDismissRequest = { noteToDelete = null },
+            title = { Text("Delete Note?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to delete \"${note.title.ifBlank { "Untitled Note" }}\"?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteNote(note.id)
+                        noteToDelete = null
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { noteToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun ActiveTaskItem(
     task: TaskEntity,
+    linkedNotesCount: Int = 0,
     onComplete: () -> Unit,
     onClick: () -> Unit,
     onDelete: () -> Unit
@@ -481,43 +574,73 @@ private fun ActiveTaskItem(
                     )
                 }
 
-                if (task.dueDateMillis != null || !task.dueTimeString.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val dateFormatted = task.dueDateMillis?.let { formatDate(it) } ?: ""
-                    val timeText = if (!task.dueTimeString.isNullOrBlank()) " at ${task.dueTimeString}" else ""
-                    val displayText = "$dateFormatted$timeText".trim()
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (task.dueDateMillis != null || !task.dueTimeString.isNullOrBlank()) {
+                        val dateFormatted = task.dueDateMillis?.let { formatDate(it) } ?: ""
+                        val timeText = if (!task.dueTimeString.isNullOrBlank()) " at ${task.dueTimeString}" else ""
+                        val displayText = "$dateFormatted$timeText".trim()
 
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (isOverdue)
-                            MaterialTheme.colorScheme.errorContainer
-                        else
-                            MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isOverdue)
+                                MaterialTheme.colorScheme.errorContainer
+                            else
+                                MaterialTheme.colorScheme.surfaceVariant
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.CalendarToday,
-                                contentDescription = null,
-                                tint = if (isOverdue)
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                else
-                                    MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = displayText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isOverdue)
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                else
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarToday,
+                                    contentDescription = null,
+                                    tint = if (isOverdue)
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = displayText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isOverdue)
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    if (linkedNotesCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "$linkedNotesCount note${if (linkedNotesCount > 1) "s" else ""}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -543,6 +666,7 @@ private fun ActiveTaskItem(
 @Composable
 private fun CompletedTaskItem(
     task: TaskEntity,
+    linkedNotesCount: Int = 0,
     onRevive: () -> Unit,
     onClick: () -> Unit,
     onDelete: () -> Unit
@@ -600,6 +724,14 @@ private fun CompletedTaskItem(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (linkedNotesCount > 0) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "📝 $linkedNotesCount note${if (linkedNotesCount > 1) "s" else ""}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             // Revive Action Button
@@ -643,6 +775,12 @@ private fun TaskEditorDialog(
     initialDueDateMillis: Long?,
     initialDueTimeString: String?,
     confirmButtonText: String,
+    taskId: Long? = null,
+    linkedNotes: List<NoteEntity> = emptyList(),
+    onAddNoteForTask: () -> Unit = {},
+    onEditNote: (NoteEntity) -> Unit = {},
+    onDeleteNote: (NoteEntity) -> Unit = {},
+    onTogglePinNote: (Long, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
     onConfirm: (title: String, notes: String, dueDateMillis: Long?, dueTimeString: String?) -> Unit
 ) {
@@ -741,7 +879,7 @@ private fun TaskEditorDialog(
                     label = { Text("Details / Notes (optional)") },
                     placeholder = { Text("Add any extra context or steps...") },
                     singleLine = false,
-                    maxLines = 4,
+                    maxLines = 3,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("task_input_notes"),
@@ -846,6 +984,115 @@ private fun TaskEditorDialog(
                             )
                         }
                     )
+                }
+
+                // Linked Notes section when editing an existing task
+                if (taskId != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Linked Notes (${linkedNotes.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        TextButton(onClick = onAddNoteForTask) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Note", fontSize = 13.sp)
+                        }
+                    }
+
+                    if (linkedNotes.isEmpty()) {
+                        Text(
+                            text = "No linked notes for this task yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            linkedNotes.take(3).forEach { noteItem ->
+                                val accentColor = noteItem.colorTag?.let {
+                                    if (it in ChecklistTagColors.indices) ChecklistTagColors[it] else null
+                                }
+                                val preview = remember(noteItem.content) { stripMarkdown(noteItem.content) }
+                                Card(
+                                    onClick = { onEditNote(noteItem) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                    ),
+                                    border = BorderStroke(
+                                        width = if (accentColor != null) 1.5.dp else 1.dp,
+                                        color = accentColor ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = noteItem.title.ifBlank { "Untitled Note" },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (preview.isNotBlank()) {
+                                                Text(
+                                                    text = preview,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onTogglePinNote(noteItem.id, !noteItem.isPinned) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (noteItem.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                    contentDescription = null,
+                                                    tint = if (noteItem.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onDeleteNote(noteItem) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (linkedNotes.size > 3) {
+                                Text(
+                                    text = "+ ${linkedNotes.size - 3} more notes in Notes tab",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },

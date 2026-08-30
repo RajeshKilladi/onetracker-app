@@ -25,7 +25,8 @@ import java.util.Locale
 enum class JobViewTab {
     TIMELINE,
     CALENDAR,
-    BLOCKERS
+    BLOCKERS,
+    NOTES
 }
 
 enum class JobSortOption(val displayName: String, val shortLabel: String) {
@@ -73,7 +74,7 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
         )
 
     val selectedJobId = MutableStateFlow<Long?>(null)
-    val filterStatus = MutableStateFlow("ALL")
+    val filterStatus = MutableStateFlow(JobStatus.IN_PROGRESS.name)
     val searchQuery = MutableStateFlow("")
     val sortOption = MutableStateFlow(JobSortOption.NONE)
     val groupingOption = MutableStateFlow(

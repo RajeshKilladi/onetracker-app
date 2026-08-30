@@ -33,13 +33,16 @@ import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +89,9 @@ import com.example.data.local.model.JobEntity
 import com.example.data.local.model.JobLogEntity
 import com.example.data.local.model.JobPriority
 import com.example.data.local.model.JobStatus
+import com.example.data.local.model.NoteEntity
+import com.example.ui.screens.notes.NoteEditorDialog
+import com.example.ui.screens.notes.stripMarkdown
 import com.example.ui.theme.ChecklistTagColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -110,6 +116,11 @@ fun JobDetailScreen(
     ) -> Unit,
     onUpdateLog: (JobLogEntity) -> Unit,
     onDeleteLog: (Long) -> Unit,
+    notes: List<NoteEntity> = emptyList(),
+    onCreateNote: (title: String, content: String, colorTag: Int?, isPinned: Boolean, linkedJobId: Long?, linkedTaskId: Long?) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateNote: (NoteEntity) -> Unit = {},
+    onDeleteNote: (Long) -> Unit = {},
+    onTogglePinNote: (Long, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(JobViewTab.TIMELINE) }
@@ -119,6 +130,10 @@ fun JobDetailScreen(
     var showEditJobDialog by remember { mutableStateOf(false) }
     var showDeleteJobConfirm by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+
+    var showAddNoteDialog by remember { mutableStateOf(false) }
+    var noteToEdit by remember { mutableStateOf<NoteEntity?>(null) }
+    var noteToDelete by remember { mutableStateOf<NoteEntity?>(null) }
 
     // Calendar selected date filter
     var calendarSelectedDayMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -236,7 +251,13 @@ fun JobDetailScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showAddLogDialog = true },
+                onClick = {
+                    if (selectedTab == JobViewTab.NOTES) {
+                        showAddNoteDialog = true
+                    } else {
+                        showAddLogDialog = true
+                    }
+                },
                 modifier = Modifier.testTag("add_log_entry_fab"),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -248,11 +269,11 @@ fun JobDetailScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Add Log Entry"
+                        contentDescription = if (selectedTab == JobViewTab.NOTES) "Add Note" else "Add Log Entry"
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Add Daily Log",
+                        text = if (selectedTab == JobViewTab.NOTES) "Add Note" else "Add Daily Log",
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -364,6 +385,12 @@ fun JobDetailScreen(
                     text = { Text("Blockers ($blockerLogsCount)", fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
+                Tab(
+                    selected = selectedTab == JobViewTab.NOTES,
+                    onClick = { selectedTab = JobViewTab.NOTES },
+                    text = { Text("Notes (${notes.size})", fontWeight = FontWeight.SemiBold) },
+                    icon = { Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                )
             }
 
             // Tab Content
@@ -460,6 +487,170 @@ fun JobDetailScreen(
                                     onEdit = { editingLog = log },
                                     onDelete = { deletingLogId = log.id }
                                 )
+                            }
+                            item {
+                                Spacer(modifier = Modifier.height(80.dp))
+                            }
+                        }
+                    }
+                }
+                JobViewTab.NOTES -> {
+                    if (notes.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Description,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = "No Linked Notes",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Capture snippets, design decisions, or meeting context specifically for this job.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = { showAddNoteDialog = true },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Add First Note")
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(notes, key = { it.id }) { noteItem ->
+                                val accentColor = noteItem.colorTag?.let {
+                                    if (it in ChecklistTagColors.indices) ChecklistTagColors[it] else null
+                                }
+                                val plainPreview = remember(noteItem.content) { stripMarkdown(noteItem.content) }
+                                Card(
+                                    onClick = { noteToEdit = noteItem },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    ),
+                                    border = BorderStroke(
+                                        width = if (accentColor != null) 1.5.dp else 1.dp,
+                                        color = accentColor ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (accentColor != null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(10.dp)
+                                                            .clip(CircleShape)
+                                                            .background(accentColor)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                }
+                                                Text(
+                                                    text = noteItem.title.ifBlank { "Untitled Note" },
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = { onTogglePinNote(noteItem.id, !noteItem.isPinned) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (noteItem.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                        contentDescription = if (noteItem.isPinned) "Unpin" else "Pin",
+                                                        tint = if (noteItem.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { noteToEdit = noteItem },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = "Edit note",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { noteToDelete = noteItem },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Delete note",
+                                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (plainPreview.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = plainPreview,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 19.sp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             item {
                                 Spacer(modifier = Modifier.height(80.dp))
@@ -573,6 +764,65 @@ fun JobDetailScreen(
             },
             dismissButton = {
                 OutlinedButton(onClick = { showDeleteJobConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Add Note for Job Dialog
+    if (showAddNoteDialog) {
+        NoteEditorDialog(
+            prefillJobId = job.id,
+            onDismiss = { showAddNoteDialog = false },
+            onSave = { title, content, colorTag, isPinned, linkedJobId, linkedTaskId ->
+                onCreateNote(title, content, colorTag, isPinned, linkedJobId, linkedTaskId)
+                showAddNoteDialog = false
+            }
+        )
+    }
+
+    // Edit Linked Note Dialog
+    noteToEdit?.let { note ->
+        NoteEditorDialog(
+            noteToEdit = note,
+            prefillJobId = job.id,
+            onDismiss = { noteToEdit = null },
+            onSave = { title, content, colorTag, isPinned, linkedJobId, linkedTaskId ->
+                onUpdateNote(
+                    note.copy(
+                        title = title,
+                        content = content,
+                        colorTag = colorTag,
+                        isPinned = isPinned,
+                        linkedJobId = linkedJobId,
+                        linkedTaskId = linkedTaskId
+                    )
+                )
+                noteToEdit = null
+            }
+        )
+    }
+
+    // Delete Linked Note Confirmation Dialog
+    noteToDelete?.let { note ->
+        AlertDialog(
+            onDismissRequest = { noteToDelete = null },
+            title = { Text("Delete Note?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to delete \"${note.title.ifBlank { "Untitled Note" }}\"?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteNote(note.id)
+                        noteToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { noteToDelete = null }) {
                     Text("Cancel")
                 }
             }

@@ -4,10 +4,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -29,11 +33,23 @@ enum class NavDrawerItem(
         selectedIcon = Icons.AutoMirrored.Filled.Assignment,
         unselectedIcon = Icons.AutoMirrored.Outlined.Assignment
     ),
+    NOTES(
+        title = "Notes",
+        subtitle = "Standalone & linked memos",
+        selectedIcon = Icons.Filled.Description,
+        unselectedIcon = Icons.Outlined.Description
+    ),
     CHECKLISTS(
         title = "Checklists",
         subtitle = "Reusable & repeatable lists",
         selectedIcon = Icons.Filled.Checklist,
         unselectedIcon = Icons.Outlined.Checklist
+    ),
+    WORK_BLOCKS(
+        title = "Work Blocks",
+        subtitle = "150-min 5-cycle focus timer",
+        selectedIcon = Icons.Filled.Timer,
+        unselectedIcon = Icons.Outlined.Timer
     ),
     ABOUT_ME(
         title = "About Me",
