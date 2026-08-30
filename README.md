@@ -14,6 +14,7 @@ A modern, offline-first personal productivity and work-management Android applic
 
 **One Tracker** brings together your deliverables, daily tasks, notes, repeatable procedures, and progress logs into a unified, focused workspace:
 - **Job Tracker**: Track complex deliverables and projects, log daily progress notes, manage blockers, monitor deadlines, and sort/filter with a single compact top bar.
+- **Work Blocks**: 150-minute structured Pomodoro focus timer (5 cycles totaling 120m Focus + 30m Rest) with pre-seeded OneT template, custom templates, foreground service, Dark Candy OLED focus canvas, burn-in protection, and dynamic screen wake lock.
 - **Tasks**: Quick-capture board for action items, due dates, priority ratings, linked notes, and immediate completion tracking.
 - **Notes**: Standalone memos and context-linked notes (tied to a Job or Task) with rich Markdown formatting, pinning, and color categorization.
 - **Checklists**: Reusable, repeatable standard procedure checklists with batch reset capabilities and completion metrics.
@@ -49,13 +50,37 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
 - **Color Accent Tags**: Color-code individual jobs for quick visual recognition.
 
-### ⚡ 2. Tasks
+### ⏱️ 2. Work Blocks (Focus Timer)
+- **150-Minute / 5-Cycle Structure**: Every Work Block strictly enforces a 150-minute total session composed of exactly 5 cycles totaling 120 minutes of Focus and 30 minutes of Rest.
+- **Pre-Seeded OneT Template**: Ships with the standard OneT cadence:
+  - *Cycle 1*: 24m Focus / 7m Rest
+  - *Cycle 2*: 34m Focus / 7m Rest
+  - *Cycle 3*: 24m Focus / 6m Rest
+  - *Cycle 4*: 24m Focus / 10m Rest
+  - *Cycle 5*: 14m Focus / 0m Rest (Session Finishes)
+- **Custom Template Creator**: Create and edit custom 5-cycle templates with live balance validation (120m focus / 30m rest check meter) and unsaved changes confirmation.
+- **Optional Deliverable & Task Linking**: Link active sessions to an existing Job or Task for targeted focus tracking.
+- **Dark Candy OLED Focus Canvas**:
+  - Immersive near-black canvas (`#0D0D12`) accented with vivid magenta (`#FF2E88`) for Focus and cyan (`#2EE6FF`) for Rest.
+  - **Left 5-Cycle Progression Rail**: Live visual badges showing upcoming, active, and completed intervals.
+  - **Right Zone Countdown Display**: Monospace countdown with smooth interval indicators.
+  - **2dp Straight Divider Lines**: Clean, theme-matched vertical and horizontal dividers separating the progress rail, timer canvas, and bottom controls.
+  - **OLED Burn-In Prevention**: Smoothly repositions timer text every 60 seconds within safe bounds to preserve display longevity.
+  - **Dynamic Screen Wake Lock**: Keeps screen awake while the timer is actively counting down, and restores normal screen timeout/locking when paused or awaiting acknowledgment.
+- **Background Foreground Service**:
+  - `WorkBlockTimerService` provides rock-solid background timing across app switches, notifications with interval progress, and pause/resume/stop actions.
+- **Non-Auto-Advancing Acknowledgment**:
+  - Pauses timer at `0:00` and sounds high-priority sound and vibration alerts, awaiting user confirmation before advancing to the next interval.
+- **Metrics & History Dashboard**:
+  - Track *Today's Focus*, *Weekly Focus*, *Current Streak*, and inspect complete historical session logs.
+
+### ⚡ 3. Tasks
 - **Rapid Task Entry**: Add new tasks with due dates, times, and notes in seconds.
 - **Single-Tap Completion**: Instant check-off with strikethrough styling and responsive state persistence.
 - **Filter Views**: Switch smoothly between *Active* and *Completed* tasks with revive functionality.
 - **Linked Notes Integration**: View linked notes count badge directly on task cards, and quickly add or review linked notes inside the task editor dialog.
 
-### 📝 3. Notes (New)
+### 📝 4. Notes
 - **Flexible Scope**:
   - **Standalone Notes**: Independent notes for quick ideas, drafts, or general documentation.
   - **Linked Notes**: Attach notes directly to **ONE Job** OR **ONE Task** (enforced mutually exclusive linking).
@@ -70,13 +95,13 @@ A modern, offline-first personal productivity and work-management Android applic
   - **Direct Navigation**: Tap the linked Job or Task badge on any note card to jump directly to that deliverable or task screen.
 - **Color Categorization**: 6 distinct color tags to visually classify notes.
 
-### 🔄 4. Reusable Checklists
+### 🔄 5. Reusable Checklists
 - **Repeatable Workflows**: Designed for recurring routines (e.g., release deployments, onboarding, weekly audits).
 - **Batch Reset**: One-tap reset to clear all checkmarks for the next cycle.
 - **Live Progress Meters**: Visual progress indicators and item completion counts (`X / Y completed`).
 - **Flexible Management**: Add, edit, or delete items within any checklist at any time.
 
-### 👤 5. About Me
+### 👤 6. About Me
 - **Profile Photo**: Displays portrait avatar with automatic fallback.
 - **Connect Links**: Quick-launch buttons for LinkedIn, GitHub, and email with one-tap copy to clipboard and browser launch.
 - **App Details**: Information on version and feature scope.
@@ -88,8 +113,9 @@ A modern, offline-first personal productivity and work-management Android applic
 - **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3).
 - **Architecture**: MVVM (Model-View-ViewModel) with unidirectional data flow and repository pattern.
 - **Concurrency & State**: Kotlin Coroutines & `StateFlow` / `collectAsStateWithLifecycle`.
-- **Local Persistence**: [Room Database](https://developer.android.com/training/data-storage/room) with SQLite (Database v3 with `NoteEntity`), Kotlin Symbol Processing (KSP), and reactive queries.
-- **Design System**: Edge-to-edge layout support with dynamic Material 3 color palettes and typography.
+- **Background Service**: Android Foreground Service (`WorkBlockTimerService`) with persistent notifications.
+- **Local Persistence**: [Room Database](https://developer.android.com/training/data-storage/room) with SQLite (Database v4 with `WorkBlockTemplateEntity`, `TemplateCycleEntity`, `WorkBlockSessionEntity`, and `NoteEntity`), KSP, and reactive queries.
+- **Design System**: Edge-to-edge layout support with dynamic Material 3 color palettes and Dark Candy OLED theme.
 - **Testing**: Local JVM unit and integration testing via **Robolectric** and screenshot testing via **Roborazzi**.
 
 ---
@@ -104,19 +130,22 @@ OneTracker/
 │   │   │   ├── java/com/example/
 │   │   │   │   ├── data/
 │   │   │   │   │   ├── local/
-│   │   │   │   │   │   ├── AppDatabase.kt          # Room Database definition (v3)
-│   │   │   │   │   │   ├── dao/                    # JobDao, TaskDao, ChecklistDao, NoteDao
-│   │   │   │   │   │   ├── model/                  # Job, Task, Checklist, Note Entities & Enums
-│   │   │   │   │   │   └── repository/             # JobRepository, TaskRepository, ChecklistRepository, NoteRepository
+│   │   │   │   │   │   ├── AppDatabase.kt          # Room Database definition (v4)
+│   │   │   │   │   │   ├── dao/                    # JobDao, TaskDao, ChecklistDao, NoteDao, WorkBlockDao
+│   │   │   │   │   │   ├── model/                  # Job, Task, Checklist, Note, WorkBlock Entities & Enums
+│   │   │   │   │   │   └── repository/             # JobRepository, TaskRepository, ChecklistRepository, NoteRepository, WorkBlockRepository
+│   │   │   │   ├── service/
+│   │   │   │   │   └── WorkBlockTimerService.kt    # Foreground service for countdown & notification management
 │   │   │   │   ├── ui/
-│   │   │   │   │   ├── navigation/                 # Navigation drawer items (Job Tracker, Tasks, Notes, Checklists, About Me)
+│   │   │   │   │   ├── navigation/                 # Navigation drawer items (Job Tracker, Work Blocks, Tasks, Notes, Checklists, About Me)
 │   │   │   │   │   ├── screens/
 │   │   │   │   │   │   ├── jobtracker/             # Job Tracker & Job Detail screens (Timeline, Calendar, Blockers, Notes)
+│   │   │   │   │   │   ├── workblocks/             # Work Blocks hub, Active Focus screen, Template editor, History & metrics
 │   │   │   │   │   │   ├── tasks/                  # Tasks screen with linked note badges & editor dialog
 │   │   │   │   │   │   ├── notes/                  # Notes screen, note cards, markdown formatter & editor dialog
 │   │   │   │   │   │   ├── checklists/             # Checklist list & detail screens
 │   │   │   │   │   │   └── about/                  # About Me profile screen
-│   │   │   │   │   └── theme/                      # M3 Colors, Typography, Theme
+│   │   │   │   │   └── theme/                      # M3 Colors, Typography, Theme & Dark Candy Palettes
 │   │   │   │   └── MainActivity.kt                 # Root activity & drawer navigation
 │   │   │   └── res/
 │   │   │       ├── drawable/                       # Vectors, app icons & profile image
