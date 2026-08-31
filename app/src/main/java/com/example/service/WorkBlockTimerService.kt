@@ -5,10 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.VibrationEffect
@@ -19,6 +21,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.local.AppDatabase
 import com.example.data.local.model.WorkBlockIntervalType
+import com.example.data.local.model.WorkBlockSession
 import com.example.data.local.model.WorkBlockSessionStatus
 import com.example.data.local.repository.AdvanceOutcome
 import com.example.data.local.repository.WorkBlockRepository
@@ -30,6 +33,25 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * Formats seconds into a standard string representation for Work Block timer displays:
+ * - Non-negative time: "MM:SS" (e.g. "24:00", "00:00")
+ * - Negative / Overtime: "-M:SS" (e.g. "-0:05", "-0:47", "-5:00")
+ */
+fun formatWorkBlockTime(remainingSeconds: Int): String {
+    return if (remainingSeconds < 0) {
+        val absSec = abs(remainingSeconds)
+        val minutes = absSec / 60
+        val seconds = absSec % 60
+        String.format("-%d:%02d", minutes, seconds)
+    } else {
+        val minutes = remainingSeconds / 60
+        val seconds = remainingSeconds % 60
+        String.format("%02d:%02d", minutes, seconds)
+    }
+}
 
 /**
  * Foreground Service that maintains the active Work Block countdown timer accurately
@@ -39,7 +61,9 @@ import kotlinx.coroutines.launch
  * - Real-time tick countdown (1 second increments)
  * - State synchronization with Room Database
  * - Persistent notification with countdown and cycle indicator
- * - Sound and vibration triggers when an interval reaches 0:00 without auto-advancing
+ * - Custom chime and vibration triggers when an interval reaches 0:00 without auto-advancing
+ * - Unattended interval repeat chime every 10 seconds of overtime
+ * - 5-minute auto-pause when unattended
  * - Acknowledgment handling to proceed to the next interval
  */
 class WorkBlockTimerService : Service() {
@@ -55,7 +79,8 @@ class WorkBlockTimerService : Service() {
 
     companion object {
         const val CHANNEL_ID_RUNNING = "work_block_timer_running"
-        const val CHANNEL_ID_ALERTS = "work_block_timer_alerts"
+        const val CHANNEL_ID_ALERTS_OLD = "work_block_timer_alerts"
+        const val CHANNEL_ID_ALERTS = "work_block_timer_alerts_v2"
         const val NOTIFICATION_ID_RUNNING = 1001
         const val NOTIFICATION_ID_ALERT = 1002
 
@@ -67,6 +92,9 @@ class WorkBlockTimerService : Service() {
         const val ACTION_STOP = "com.example.service.ACTION_STOP"
 
         const val EXTRA_SESSION_ID = "extra_session_id"
+
+        // 5 minutes = 300 seconds maximum unattended overtime threshold
+        const val MAX_UNATTENDED_OVERTIME_SECONDS = 300
 
         fun startSession(context: Context, sessionId: Long) {
             val intent = Intent(context, WorkBlockTimerService::class.java).apply {
@@ -130,7 +158,10 @@ class WorkBlockTimerService : Service() {
                 val sessionId = intent.getLongExtra(EXTRA_SESSION_ID, -1L)
                 if (sessionId > 0) {
                     currentSessionId = sessionId
-                    startForeground(NOTIFICATION_ID_RUNNING, buildRunningNotification("Starting Work Block...", 0, 1, WorkBlockIntervalType.FOCUS, false))
+                    startForeground(
+                        NOTIFICATION_ID_RUNNING,
+                        buildRunningNotification("Starting Work Block...", 0, 1, WorkBlockIntervalType.FOCUS, false)
+                    )
                     startTimerLoop()
                 }
             }
@@ -171,8 +202,39 @@ class WorkBlockTimerService : Service() {
                 }
 
                 if (session.awaitingAcknowledgment) {
-                    // Waiting for user to acknowledge
-                    updateNotificationForSession(session)
+                    // Waiting for user acknowledgment: count into negative overtime
+                    val currentRemaining = session.remainingSecondsInInterval
+                    val newRemaining = currentRemaining - 1
+
+                    if (abs(newRemaining) >= MAX_UNATTENDED_OVERTIME_SECONDS) {
+                        // 5 minutes (300 seconds) unattended without acknowledgment:
+                        // Stop repeating chime and auto-pause session preserving interval/cycle state
+                        val pausedSeconds = -MAX_UNATTENDED_OVERTIME_SECONDS
+                        repository.pauseSession(currentSessionId, pausedSeconds)
+                        val pausedSession = session.copy(
+                            status = WorkBlockSessionStatus.PAUSED.name,
+                            remainingSecondsInInterval = pausedSeconds
+                        )
+                        updateNotificationForSession(pausedSession)
+                        notificationManager.cancel(NOTIFICATION_ID_ALERT)
+                    } else {
+                        // Overtime ticking within 5 minutes: update state and persistent notification
+                        repository.updateSessionState(
+                            sessionId = currentSessionId,
+                            remainingSeconds = newRemaining,
+                            awaitingAcknowledgment = true
+                        )
+                        val updated = session.copy(
+                            remainingSecondsInInterval = newRemaining,
+                            awaitingAcknowledgment = true
+                        )
+                        updateNotificationForSession(updated)
+
+                        // Repeat chime every 10 seconds of overtime
+                        if (abs(newRemaining) % 10 == 0) {
+                            triggerIntervalCompleteAlert(updated)
+                        }
+                    }
                     continue
                 }
 
@@ -207,6 +269,8 @@ class WorkBlockTimerService : Service() {
     private fun pauseTimer() {
         isRunning = false
         timerJob?.cancel()
+        // Stop any active repeat alert chime immediately
+        notificationManager.cancel(NOTIFICATION_ID_ALERT)
         serviceScope.launch {
             val session = repository.getSessionByIdOnce(currentSessionId)
             if (session != null) {
@@ -226,11 +290,11 @@ class WorkBlockTimerService : Service() {
 
     private fun handleAcknowledge() {
         serviceScope.launch {
-            // Dismiss alert notification
+            // Dismiss alert notification and stop repeating chime immediately
             notificationManager.cancel(NOTIFICATION_ID_ALERT)
-            when (val outcome = repository.acknowledgeAndAdvance(currentSessionId)) {
+            when (repository.acknowledgeAndAdvance(currentSessionId)) {
                 is AdvanceOutcome.NextInterval -> {
-                    // Continue timer for next interval
+                    // Continue timer for next interval (overtime discarded)
                     startTimerLoop()
                 }
                 is AdvanceOutcome.SessionCompleted -> {
@@ -244,6 +308,7 @@ class WorkBlockTimerService : Service() {
 
     private fun handleAbandon() {
         serviceScope.launch {
+            notificationManager.cancel(NOTIFICATION_ID_ALERT)
             repository.abandonSession(currentSessionId)
             stopTimerAndService()
         }
@@ -252,6 +317,7 @@ class WorkBlockTimerService : Service() {
     private fun stopTimerAndService() {
         isRunning = false
         timerJob?.cancel()
+        notificationManager.cancel(NOTIFICATION_ID_ALERT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -261,7 +327,7 @@ class WorkBlockTimerService : Service() {
         stopSelf()
     }
 
-    private fun updateNotificationForSession(session: com.example.data.local.model.WorkBlockSession) {
+    private fun updateNotificationForSession(session: WorkBlockSession) {
         val intervalType = try {
             WorkBlockIntervalType.valueOf(session.currentIntervalType)
         } catch (_: Exception) {
@@ -287,12 +353,12 @@ class WorkBlockTimerService : Service() {
         isPaused: Boolean,
         awaitingAcknowledgment: Boolean = false
     ): Notification {
-        val minutes = remainingSeconds / 60
-        val seconds = remainingSeconds % 60
-        val timeString = String.format("%02d:%02d", minutes, seconds)
+        val timeString = formatWorkBlockTime(remainingSeconds)
 
-        val contentText = if (awaitingAcknowledgment) {
-            "Cycle $cycleIndex ${intervalType.name} Complete · Tap to Acknowledge"
+        val contentText = if (isPaused && awaitingAcknowledgment) {
+            "Cycle $cycleIndex ${intervalType.name} Complete · PAUSED ($timeString) · Tap to Acknowledge"
+        } else if (awaitingAcknowledgment) {
+            "Cycle $cycleIndex ${intervalType.name} Complete · $timeString · Tap to Acknowledge"
         } else if (isPaused) {
             "Cycle $cycleIndex of 5 · ${intervalType.name} · PAUSED ($timeString)"
         } else {
@@ -328,6 +394,24 @@ class WorkBlockTimerService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(android.R.drawable.ic_media_play, "Acknowledge & Continue", ackIntent)
+
+            if (isPaused) {
+                val resumeIntent = PendingIntent.getService(
+                    this,
+                    2,
+                    Intent(this, WorkBlockTimerService::class.java).apply { action = ACTION_RESUME },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(android.R.drawable.ic_media_play, "Resume", resumeIntent)
+            } else {
+                val pauseIntent = PendingIntent.getService(
+                    this,
+                    3,
+                    Intent(this, WorkBlockTimerService::class.java).apply { action = ACTION_PAUSE },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(android.R.drawable.ic_media_pause, "Pause", pauseIntent)
+            }
         } else if (isPaused) {
             val resumeIntent = PendingIntent.getService(
                 this,
@@ -349,8 +433,8 @@ class WorkBlockTimerService : Service() {
         return builder.build()
     }
 
-    private fun triggerIntervalCompleteAlert(session: com.example.data.local.model.WorkBlockSession) {
-        // Sound & Vibration
+    private fun triggerIntervalCompleteAlert(session: WorkBlockSession) {
+        // Direct custom chime sound & vibration
         triggerAlertFeedback()
 
         val intervalType = session.currentIntervalType
@@ -377,14 +461,16 @@ class WorkBlockTimerService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val timeString = formatWorkBlockTime(session.remainingSecondsInInterval)
         val alertNotification = NotificationCompat.Builder(this, CHANNEL_ID_ALERTS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Cycle $cycleIndex $intervalType Complete!")
+            .setContentTitle("Cycle $cycleIndex $intervalType Complete! ($timeString)")
             .setContentText("Tap to acknowledge and start $nextTypeDesc")
             .setContentIntent(contentIntent)
             .addAction(android.R.drawable.ic_media_play, "Acknowledge & Continue", ackIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOnlyAlertOnce(false)
             .setAutoCancel(true)
             .build()
 
@@ -413,17 +499,22 @@ class WorkBlockTimerService : Service() {
 
     private fun triggerAlertFeedback() {
         try {
-            // Play notification sound
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val ringtone = RingtoneManager.getRingtone(applicationContext, soundUri)
-            ringtone?.play()
+            // Direct playback of custom work_block_chime.mp3
+            val mediaPlayer = MediaPlayer.create(applicationContext, R.raw.work_block_chime)
+            mediaPlayer?.setOnCompletionListener { mp ->
+                try {
+                    mp.stop()
+                    mp.release()
+                } catch (_: Exception) {}
+            }
+            mediaPlayer?.start()
         } catch (_: Exception) {
-            // Ignore if audio is muted/unavailable
+            // Ignore if audio device is unavailable
         }
 
         try {
             // Vibrate device
-            val vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 500)
+            val vibrationPattern = longArrayOf(0, 500, 200, 500)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vibratorManager?.defaultVibrator?.vibrate(
@@ -455,6 +546,17 @@ class WorkBlockTimerService : Service() {
                 setShowBadge(false)
             }
 
+            // Remove legacy channel with default system sound so custom sound takes effect
+            try {
+                notificationManager.deleteNotificationChannel(CHANNEL_ID_ALERTS_OLD)
+            } catch (_: Exception) {}
+
+            val soundUri = Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${packageName}/${R.raw.work_block_chime}")
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
             val alertsChannel = NotificationChannel(
                 CHANNEL_ID_ALERTS,
                 "Work Block Interval Alerts",
@@ -462,14 +564,8 @@ class WorkBlockTimerService : Service() {
             ).apply {
                 description = "Sound and vibration alerts when focus or rest intervals complete"
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 500)
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
+                vibrationPattern = longArrayOf(0, 500, 200, 500)
+                setSound(soundUri, audioAttributes)
             }
 
             notificationManager.createNotificationChannel(runningChannel)

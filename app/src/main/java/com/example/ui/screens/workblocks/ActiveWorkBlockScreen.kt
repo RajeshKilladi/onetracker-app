@@ -90,7 +90,9 @@ import kotlin.math.roundToInt
 // Dark "Candy" Aesthetic Palette
 private val BackgroundNearBlack = Color(0xFF0D0D12)
 private val FocusAccentMagenta = Color(0xFFFF2E88)
+private val FocusAccentCyan = Color(0xFF2EE6FF)
 private val RestAccentCyan = Color(0xFF2EE6FF)
+private val RestAccentGreen = Color(0xFF06D6A0)
 private val CompletedAccentGreen = Color(0xFF3DDC84)
 private val NotStartedNeutralGrey = Color(0xFF4A4A52)
 private val CardSurfaceDark = Color(0xFF16161F)
@@ -144,9 +146,9 @@ fun ActiveWorkBlockScreen(
     val isPaused = uiState.status == WorkBlockSessionStatus.PAUSED
     val isAwaitingAck = uiState.awaitingAcknowledgment
 
-    val isTimerRunning = uiState.status == WorkBlockSessionStatus.IN_PROGRESS && !isPaused && !isAwaitingAck && !uiState.isFinished
+    val isTimerRunning = uiState.status == WorkBlockSessionStatus.IN_PROGRESS && !isPaused && !uiState.isFinished
 
-    // Keep screen awake while timer is actively running, allow normal screen timeout/locking when paused or awaiting ack
+    // Keep screen awake while timer is actively running (including overtime), allow normal screen timeout/locking when paused
     DisposableEffect(isTimerRunning) {
         val window = (context as? Activity)?.window
         if (isTimerRunning) {
@@ -180,12 +182,12 @@ fun ActiveWorkBlockScreen(
                 Row(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Left Rail (~15% of width): 5 Cycle Indicator Badges
+                    // Left Rail (~18% of width): 5 Cycle Indicator Badges with Focus | Rest splits
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .weight(0.15f)
-                            .padding(vertical = 16.dp, horizontal = 6.dp),
+                            .weight(0.18f)
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         LeftCycleRail(
@@ -203,18 +205,20 @@ fun ActiveWorkBlockScreen(
                             .background(activeAccentColor.copy(alpha = 0.5f))
                     )
 
-                    // Right Zone (~85% of width): Big Countdown + OLED Burn-In Repositioning
+                    // Right Zone (~82% of width): Big Countdown + OLED Burn-In Repositioning
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .weight(0.85f)
+                            .weight(0.82f)
                             .padding(12.dp)
                     ) {
                         if (isAwaitingAck) {
-                            // Prominent Acknowledge & Continue UI
+                            // Prominent Acknowledge & Continue UI with negative overtime countdown
                             AcknowledgeTransitionView(
+                                remainingSeconds = uiState.remainingSeconds,
                                 currentCycleIndex = currentCycle,
                                 currentIntervalType = currentInterval,
+                                isPaused = isPaused,
                                 onAcknowledge = onAcknowledgeAndContinue
                             )
                         } else {
@@ -333,6 +337,8 @@ fun ActiveWorkBlockScreen(
 
 /**
  * Left Rail with 5 vertical cycle badges.
+ * Displays completed status (green tick) or cycle number (1..5), with Focus minutes (FocusAccentMagenta)
+ * and Rest minutes (Green) on either side of the vertical line below each circle.
  */
 @Composable
 private fun LeftCycleRail(
@@ -342,13 +348,12 @@ private fun LeftCycleRail(
 ) {
     Column(
         modifier = Modifier.fillMaxHeight(),
-        verticalArrangement = Arrangement.SpaceEvenly,
+        verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         for (cycleNum in 1..5) {
             val isCompleted = cycleNum < currentCycleIndex
             val isCurrent = cycleNum == currentCycleIndex
-            val isNotStarted = cycleNum > currentCycleIndex
 
             val badgeColor = when {
                 isCompleted -> CompletedAccentGreen
@@ -356,13 +361,32 @@ private fun LeftCycleRail(
                 else -> NotStartedNeutralGrey
             }
 
+            val cycleData = cycles.find { it.cycleIndex == cycleNum }
+            val focusMinutes = cycleData?.focusMinutes ?: when (cycleNum) {
+                1 -> 24
+                2 -> 34
+                3 -> 24
+                4 -> 24
+                5 -> 14
+                else -> 24
+            }
+            val restMinutes = cycleData?.restMinutes ?: when (cycleNum) {
+                1 -> 7
+                2 -> 7
+                3 -> 6
+                4 -> 10
+                5 -> 0
+                else -> 0
+            }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                // Cycle Circle Badge
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(
                             if (isCurrent) badgeColor.copy(alpha = 0.25f)
@@ -392,15 +416,39 @@ private fun LeftCycleRail(
                     }
                 }
 
-                if (cycleNum < 5) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Focus (FocusAccentMagenta) | Line | Rest (Green) interval duration indicator
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "$focusMinutes",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (isCompleted) CompletedAccentGreen.copy(alpha = 0.8f) else FocusAccentMagenta
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
-                            .width(2.dp)
-                            .height(18.dp)
-                            .background(if (cycleNum < currentCycleIndex) CompletedAccentGreen.copy(alpha = 0.5f) else NotStartedNeutralGrey.copy(alpha = 0.3f))
+                            .width(1.dp)
+                            .height(12.dp)
+                            .background(
+                                if (isCompleted) CompletedAccentGreen.copy(alpha = 0.5f)
+                                else if (isCurrent) badgeColor.copy(alpha = 0.5f)
+                                else NotStartedNeutralGrey.copy(alpha = 0.4f)
+                            )
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (cycleNum == 5 && restMinutes == 0) "-" else "$restMinutes",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (isCompleted) CompletedAccentGreen.copy(alpha = 0.8f) else RestAccentGreen
+                    )
                 }
             }
         }
@@ -422,9 +470,7 @@ private fun BurnInProtectedTimerView(
     burnInFractionX: Float,
     burnInFractionY: Float
 ) {
-    val minutes = remainingSeconds / 60
-    val seconds = remainingSeconds % 60
-    val timeFormatted = String.format("%02d:%02d", minutes, seconds)
+    val timeFormatted = com.example.service.formatWorkBlockTime(remainingSeconds)
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize()
@@ -489,7 +535,7 @@ private fun BurnInProtectedTimerView(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Huge Bold Countdown Timer
+                // Huge Bold Countdown Timer (supports negative overtime)
                 Text(
                     text = timeFormatted,
                     fontSize = 68.sp,
@@ -559,12 +605,15 @@ private fun BurnInProtectedTimerView(
 }
 
 /**
- * View displayed when interval reaches 0:00, showing a prominent pulsing "Acknowledge & Continue" action.
+ * View displayed when interval reaches 0:00, showing real-time negative overtime countdown
+ * and a prominent pulsing "Acknowledge & Continue" action.
  */
 @Composable
 private fun AcknowledgeTransitionView(
+    remainingSeconds: Int,
     currentCycleIndex: Int,
     currentIntervalType: WorkBlockIntervalType,
+    isPaused: Boolean,
     onAcknowledge: () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "Pulse")
@@ -600,17 +649,19 @@ private fun AcknowledgeTransitionView(
         FocusAccentMagenta
     }
 
+    val timeFormatted = com.example.service.formatWorkBlockTime(remainingSeconds)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         // Completion celebration icon
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(64.dp)
                 .clip(CircleShape)
                 .background(buttonColor.copy(alpha = 0.2f))
                 .border(2.dp, buttonColor, CircleShape),
@@ -620,11 +671,11 @@ private fun AcknowledgeTransitionView(
                 Icons.Default.Check,
                 contentDescription = null,
                 tint = buttonColor,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(32.dp)
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = justCompletedText,
@@ -633,23 +684,58 @@ private fun AcknowledgeTransitionView(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             text = upNextText,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.8f),
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Negative Overtime Timer Display
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (isPaused) Color(0xFFFFB703).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.08f),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isPaused) Color(0xFFFFB703).copy(alpha = 0.5f) else buttonColor.copy(alpha = 0.5f)
+            )
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = if (isPaused) "AUTO-PAUSED" else "AWAITING ACKNOWLEDGMENT",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp
+                    ),
+                    color = if (isPaused) Color(0xFFFFB703) else buttonColor
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = timeFormatted,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (isPaused) Color(0xFFFFB703) else Color.White,
+                    letterSpacing = 2.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
 
         // Prominent glowing "Acknowledge & Continue" Button
         Button(
             onClick = onAcknowledge,
             modifier = Modifier
-                .scale(pulseScale)
-                .fillMaxWidth(0.85f)
+                .scale(if (isPaused) 1.0f else pulseScale)
+                .fillMaxWidth(0.9f)
                 .height(56.dp)
                 .testTag("acknowledge_and_continue_button"),
             colors = ButtonDefaults.buttonColors(
@@ -662,7 +748,7 @@ private fun AcknowledgeTransitionView(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (currentCycleIndex == 5 && currentIntervalType == WorkBlockIntervalType.FOCUS) "Complete Work Block" else "Acknowledge & Continue",
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
         }

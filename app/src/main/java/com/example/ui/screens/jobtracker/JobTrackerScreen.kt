@@ -5,6 +5,7 @@ import android.widget.DatePicker
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -109,6 +110,91 @@ val StatusColorTotal = Color(0xFFE65100)       // Orange
 val StatusColorInProgress = Color(0xFF1976D2)  // Blue
 val StatusColorBlocked = Color(0xFFD32F2F)     // Red
 val StatusColorCompleted = Color(0xFF388E3C)   // Green
+
+/**
+ * Progress Log Recency Classification for Job Cards:
+ * 1. TODAY: Log entry today -> Very light green
+ * 2. LAST_7_DAYS: Log entry within last 7 days (not today) -> Very light orange
+ * 3. NO_LOG_OVER_7_DAYS: No log entry in the last 7 days (or 0 logs) -> Very light red
+ * 4. COMPLETED: Job is completed -> Standard card surface (no recency color)
+ */
+enum class JobLogRecency {
+    TODAY,
+    LAST_7_DAYS,
+    NO_LOG_OVER_7_DAYS,
+    COMPLETED
+}
+
+fun calculateJobLogRecency(status: String, latestLogMillis: Long?): JobLogRecency {
+    if (status.equals(JobStatus.COMPLETED.name, ignoreCase = true)) {
+        return JobLogRecency.COMPLETED
+    }
+    if (latestLogMillis == null) {
+        return JobLogRecency.NO_LOG_OVER_7_DAYS
+    }
+
+    val now = Calendar.getInstance()
+    val logCal = Calendar.getInstance().apply { timeInMillis = latestLogMillis }
+
+    // If logged today or future date
+    val isSameDay = now.get(Calendar.YEAR) == logCal.get(Calendar.YEAR) &&
+                    now.get(Calendar.DAY_OF_YEAR) == logCal.get(Calendar.DAY_OF_YEAR)
+    if (isSameDay || latestLogMillis >= now.timeInMillis) {
+        return JobLogRecency.TODAY
+    }
+
+    // Normalize both to midnight to count calendar days accurately
+    val nowMidnight = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val logMidnight = Calendar.getInstance().apply {
+        timeInMillis = latestLogMillis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+    val diffDays = ((nowMidnight.timeInMillis - logMidnight.timeInMillis) / (1000L * 60 * 60 * 24)).toInt()
+
+    return if (diffDays in 1..7) {
+        JobLogRecency.LAST_7_DAYS
+    } else {
+        JobLogRecency.NO_LOG_OVER_7_DAYS
+    }
+}
+
+@Composable
+fun getJobCardColors(
+    recency: JobLogRecency,
+    isDarkTheme: Boolean = isSystemInDarkTheme()
+): Pair<Color, BorderStroke> {
+    return when (recency) {
+        JobLogRecency.TODAY -> {
+            val bg = if (isDarkTheme) Color(0xFF16291C) else Color(0xFFE8F5E9)
+            val border = if (isDarkTheme) Color(0xFF4CAF50).copy(alpha = 0.45f) else Color(0xFF81C784).copy(alpha = 0.6f)
+            Pair(bg, BorderStroke(1.dp, border))
+        }
+        JobLogRecency.LAST_7_DAYS -> {
+            val bg = if (isDarkTheme) Color(0xFF2E2014) else Color(0xFFFFF3E0)
+            val border = if (isDarkTheme) Color(0xFFFF9800).copy(alpha = 0.45f) else Color(0xFFFFB74D).copy(alpha = 0.6f)
+            Pair(bg, BorderStroke(1.dp, border))
+        }
+        JobLogRecency.NO_LOG_OVER_7_DAYS -> {
+            val bg = if (isDarkTheme) Color(0xFF2E1719) else Color(0xFFFFEBEE)
+            val border = if (isDarkTheme) Color(0xFFEF5350).copy(alpha = 0.45f) else Color(0xFFE57373).copy(alpha = 0.6f)
+            Pair(bg, BorderStroke(1.dp, border))
+        }
+        JobLogRecency.COMPLETED -> {
+            val bg = MaterialTheme.colorScheme.surface
+            val border = MaterialTheme.colorScheme.outlineVariant
+            Pair(bg, BorderStroke(1.dp, border))
+        }
+    }
+}
 
 @Composable
 fun JobTrackerScreen(
@@ -1642,6 +1728,9 @@ private fun JobItemCard(
     val startDateStr = dateFormat.format(Date(job.startDateMillis))
     val targetEndDateStr = job.targetEndDateMillis?.let { dateFormat.format(Date(it)) }
 
+    val recency = calculateJobLogRecency(job.status, jobWithStats.latestLog?.dateMillis)
+    val (cardBg, cardBorder) = getJobCardColors(recency)
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1649,9 +1738,9 @@ private fun JobItemCard(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = cardBg
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = cardBorder
     ) {
         Column(
             modifier = Modifier
@@ -1950,6 +2039,9 @@ private fun CompactJobItemRow(
     }
     var showMenu by remember { mutableStateOf(false) }
 
+    val recency = calculateJobLogRecency(job.status, jobWithStats.latestLog?.dateMillis)
+    val (cardBg, cardBorder) = getJobCardColors(recency)
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1957,9 +2049,9 @@ private fun CompactJobItemRow(
             .testTag("compact_job_item_${job.id}"),
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = cardBg
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        border = cardBorder
     ) {
         Row(
             modifier = Modifier

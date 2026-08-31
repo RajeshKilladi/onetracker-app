@@ -49,6 +49,11 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Dedicated Notes Tab**: Directly view, search, add, edit, pin, and manage notes linked specifically to a job.
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
 - **Color Accent Tags**: Color-code individual jobs for quick visual recognition.
+- **Progress Log Recency Visual Indicator**: Job cards (both in Detailed and Compact view) dynamically tint their background and borders based on log activity:
+  - 🟢 **Very Light Green**: Progress log recorded today (up-to-date).
+  - 🟠 **Very Light Orange**: Most recent progress log recorded within the last 7 days (active recently).
+  - 🔴 **Very Light Red**: No progress logs recorded in the last 7 days or no logs yet (attention required).
+  - ⚪ **Standard Surface**: Completed jobs retain their neutral card appearance.
 
 ### ⏱️ 2. Work Blocks (Focus Timer)
 - **150-Minute / 5-Cycle Structure**: Every Work Block strictly enforces a 150-minute total session composed of exactly 5 cycles totaling 120 minutes of Focus and 30 minutes of Rest.
@@ -62,7 +67,7 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Optional Deliverable & Task Linking**: Link active sessions to an existing Job or Task for targeted focus tracking.
 - **Dark Candy OLED Focus Canvas**:
   - Immersive near-black canvas (`#0D0D12`) accented with vivid magenta (`#FF2E88`) for Focus and cyan (`#2EE6FF`) for Rest.
-  - **Left 5-Cycle Progression Rail**: Live visual badges showing upcoming, active, and completed intervals.
+  - **Left 5-Cycle Progression Rail**: Live visual badges showing cycle numbers (1..5) or green completed ticks, with Focus minutes (Cyan) and Rest minutes (Green) divided by a vertical line below each badge.
   - **Right Zone Countdown Display**: Monospace countdown with smooth interval indicators.
   - **2dp Straight Divider Lines**: Clean, theme-matched vertical and horizontal dividers separating the progress rail, timer canvas, and bottom controls.
   - **OLED Burn-In Prevention**: Smoothly repositions timer text every 60 seconds within safe bounds to preserve display longevity.
