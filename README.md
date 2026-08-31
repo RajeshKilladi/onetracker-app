@@ -67,7 +67,7 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Optional Deliverable & Task Linking**: Link active sessions to an existing Job or Task for targeted focus tracking.
 - **Dark Candy OLED Focus Canvas**:
   - Immersive near-black canvas (`#0D0D12`) accented with vivid magenta (`#FF2E88`) for Focus and cyan (`#2EE6FF`) for Rest.
-  - **Left 5-Cycle Progression Rail**: Live visual badges showing cycle numbers (1..5) or green completed ticks, with Focus minutes (Cyan) and Rest minutes (Green) divided by a vertical line below each badge.
+  - **Left 5-Cycle Progression Rail**: Live visual badges showing cycle numbers (`1`..`5`) or green completed checkmarks (`✔`). Directly underneath each cycle badge, displays the exact cycle duration with a single clean vertical dividing line: Focus minutes in vivid theme Red/Magenta (`#FF2E88`) on the left and Rest minutes in Green (`#06D6A0`) on the right.
   - **Right Zone Countdown Display**: Monospace countdown with smooth interval indicators.
   - **2dp Straight Divider Lines**: Clean, theme-matched vertical and horizontal dividers separating the progress rail, timer canvas, and bottom controls.
   - **OLED Burn-In Prevention**: Smoothly repositions timer text every 60 seconds within safe bounds to preserve display longevity.
@@ -77,7 +77,9 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Non-Auto-Advancing Acknowledgment**:
   - Pauses timer at `0:00` and sounds high-priority sound and vibration alerts, awaiting user confirmation before advancing to the next interval.
 - **Metrics & History Dashboard**:
-  - Track *Today's Focus*, *Weekly Focus*, *Current Streak*, and inspect complete historical session logs.
+  - Seamlessly records both completed and abandoned (partial) sessions into history and deliverable logs with distinct status badges.
+  - Automatically credits all actual logged focus time towards *Today's Focus*, *Weekly Focus*, *Total Focus*, and streak metrics.
+  - Inspect complete historical session logs with cycle breakdown and deliverable associations.
 
 ### ⚡ 3. Tasks
 - **Rapid Task Entry**: Add new tasks with due dates, times, and notes in seconds.
