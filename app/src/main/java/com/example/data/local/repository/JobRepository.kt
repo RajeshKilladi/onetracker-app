@@ -20,11 +20,13 @@ class JobRepository(private val jobDao: JobDao) {
         title: String,
         companyOrTeam: String,
         description: String,
-        status: JobStatus = JobStatus.IN_PROGRESS,
-        priority: JobPriority = JobPriority.MEDIUM,
+        status: JobStatus = JobStatus.BACKLOG,
+        @Suppress("DEPRECATION") priority: JobPriority = JobPriority.MEDIUM,
         startDateMillis: Long = System.currentTimeMillis(),
         targetEndDateMillis: Long? = null,
-        colorTag: Int = 0
+        colorTag: Int = 0,
+        holdDueDate: Long? = null,
+        holdReason: String = ""
     ): Long {
         val job = JobEntity(
             title = title,
@@ -34,18 +36,162 @@ class JobRepository(private val jobDao: JobDao) {
             priority = priority.name,
             startDateMillis = startDateMillis,
             targetEndDateMillis = targetEndDateMillis,
-            colorTag = colorTag
+            colorTag = colorTag,
+            holdDueDate = if (status == JobStatus.ON_HOLD) holdDueDate else null
         )
-        return jobDao.insertJob(job)
+        val jobId = jobDao.insertJob(job)
+        val now = System.currentTimeMillis()
+        val dateFormat = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault())
+        val dateString = dateFormat.format(java.util.Date(now))
+
+        // Inception: It will create one log entry saying the issue has been created
+        addLog(
+            jobId = jobId,
+            dateMillis = now,
+            dateString = dateString,
+            summary = "Issue has been created",
+            blockers = "",
+            nextSteps = "",
+            statusUpdate = "ON_TRACK"
+        )
+
+        // If created directly in ON_HOLD with a hold reason, log the hold reason
+        if (status == JobStatus.ON_HOLD && holdReason.isNotBlank()) {
+            val holdDateFormatted = holdDueDate?.let { dateFormat.format(java.util.Date(it)) }
+            val holdSummary = if (holdDateFormatted != null) {
+                "Hold reason: ${holdReason.trim()} (Hold until $holdDateFormatted)"
+            } else {
+                "Hold reason: ${holdReason.trim()}"
+            }
+            addLog(
+                jobId = jobId,
+                dateMillis = now + 1,
+                dateString = dateString,
+                summary = holdSummary,
+                blockers = holdReason.trim(),
+                nextSteps = "",
+                statusUpdate = "BLOCKED"
+            )
+        }
+
+        return jobId
     }
 
     suspend fun updateJob(job: JobEntity) {
         jobDao.updateJob(job)
     }
 
-    suspend fun updateJobStatus(jobId: Long, status: JobStatus) {
-        val completedDate = if (status == JobStatus.COMPLETED) System.currentTimeMillis() else null
-        jobDao.updateJobStatus(jobId, status.name, completedDate)
+    suspend fun updateJobStatus(
+        jobId: Long,
+        status: JobStatus,
+        holdDueDate: Long? = null,
+        reason: String = ""
+    ) {
+        val currentJob = jobDao.getJobByIdOnce(jobId)
+        val fromStatus = currentJob?.let { JobStatus.fromString(it.status) } ?: JobStatus.BACKLOG
+        changeJobStatus(jobId, fromStatus, status, reason, holdDueDate)
+    }
+
+    suspend fun changeJobStatus(
+        jobId: Long,
+        fromStatus: JobStatus,
+        toStatus: JobStatus,
+        reason: String = "",
+        holdDueDate: Long? = null
+    ) {
+        if (fromStatus == toStatus) return
+        val now = System.currentTimeMillis()
+        val dateFormat = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault())
+        val dateString = dateFormat.format(java.util.Date(now))
+        val completedDate = if (toStatus == JobStatus.COMPLETED) now else null
+        val targetHoldDate = if (toStatus == JobStatus.ON_HOLD) holdDueDate else null
+
+        jobDao.updateJobStatusWithHold(jobId, toStatus.name, completedDate, targetHoldDate)
+
+        val statusUpdateTag = when (toStatus) {
+            JobStatus.ON_HOLD -> "BLOCKED"
+            JobStatus.COMPLETED -> "RESOLVED"
+            else -> "ON_TRACK"
+        }
+
+        if (fromStatus == JobStatus.BACKLOG && toStatus == JobStatus.IN_PROGRESS) {
+            // b. Backlog to In progress: 1 log entry for status transition with from to to details
+            addLog(
+                jobId = jobId,
+                dateMillis = now,
+                dateString = dateString,
+                summary = "Status changed from ${fromStatus.displayName} to ${toStatus.displayName}",
+                blockers = "",
+                nextSteps = "",
+                statusUpdate = statusUpdateTag
+            )
+        } else {
+            // c-m: All other transitions create TWO logs:
+            // Log entry one: reason why it is moving to that status
+            val reasonSummary = if (toStatus == JobStatus.ON_HOLD) {
+                if (holdDueDate != null) {
+                    val holdDateFormatted = dateFormat.format(java.util.Date(holdDueDate))
+                    "Hold reason: ${reason.trim()} (Hold until $holdDateFormatted)"
+                } else {
+                    "Hold reason: ${reason.trim()}"
+                }
+            } else {
+                "Reason: ${reason.trim()}"
+            }
+
+            addLog(
+                jobId = jobId,
+                dateMillis = now,
+                dateString = dateString,
+                summary = reasonSummary,
+                blockers = if (toStatus == JobStatus.ON_HOLD) reason.trim() else "",
+                nextSteps = "",
+                statusUpdate = statusUpdateTag
+            )
+
+            // Log entry two: status transition with from status to to status details
+            addLog(
+                jobId = jobId,
+                dateMillis = now + 1,
+                dateString = dateString,
+                summary = "Status changed from ${fromStatus.displayName} to ${toStatus.displayName}",
+                blockers = "",
+                nextSteps = "",
+                statusUpdate = statusUpdateTag
+            )
+        }
+    }
+
+    /**
+     * AUTO-REVERT RULE:
+     * If a job is ON_HOLD and its holdDueDate has passed with no status change,
+     * automatically moves it back to BACKLOG.
+     * Creates a system log entry:
+     * "[System] Auto-reverted from On Hold to Backlog — hold due date passed."
+     */
+    suspend fun checkAndRevertOverdueOnHoldJobs() {
+        val currentTime = System.currentTimeMillis()
+        val onHoldJobs = jobDao.getJobsByStatus(JobStatus.ON_HOLD.name)
+        val dateFormat = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault())
+        val dateString = dateFormat.format(java.util.Date(currentTime))
+
+        for (job in onHoldJobs) {
+            val dueDate = job.holdDueDate
+            if (dueDate != null && dueDate < currentTime) {
+                // Revert to BACKLOG
+                updateJob(job.copy(status = JobStatus.BACKLOG.name, holdDueDate = null))
+                // Create system log entry
+                addLog(
+                    jobId = job.id,
+                    dateMillis = currentTime,
+                    dateString = dateString,
+                    summary = "[System] Auto-reverted from On Hold to Backlog — hold due date passed.",
+                    blockers = "",
+                    nextSteps = "",
+                    statusUpdate = "ON_TRACK"
+                )
+            }
+        }
     }
 
     suspend fun deleteJob(jobId: Long) {

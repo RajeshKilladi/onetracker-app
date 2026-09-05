@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
         TemplateCycle::class,
         WorkBlockSession::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -165,6 +165,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Room Database Migration from version 4 to 5.
+         * Adds `holdDueDate` column to `jobs` table, and maps any existing `BLOCKED` status to `ON_HOLD`.
+         * Preserves all user data and progress logs intact without destructive reset.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Add holdDueDate column (nullable INTEGER) to jobs table
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `holdDueDate` INTEGER DEFAULT NULL")
+                // Migrate any legacy BLOCKED status to ON_HOLD
+                db.execSQL("UPDATE `jobs` SET `status` = 'ON_HOLD' WHERE `status` = 'BLOCKED'")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -172,7 +186,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "one_tracker.db"
                 )
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -183,7 +197,6 @@ abstract class AppDatabase : RoomDatabase() {
                         }
                     }
                 })
-                .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
                 instance
@@ -369,6 +382,19 @@ abstract class AppDatabase : RoomDatabase() {
                     blockers = "",
                     nextSteps = "Handed off specs to development team.",
                     statusUpdate = "MILESTONE_MET"
+                )
+            )
+
+            val job4Id = jobDao.insertJob(
+                JobEntity(
+                    title = "Offline Cloud Sync Architecture",
+                    companyOrTeam = "Platform Services",
+                    description = "Evaluate conflict-free replicated data types and protocol buffer schemas for future cloud sync.",
+                    status = JobStatus.BACKLOG.name,
+                    priority = JobPriority.MEDIUM.name,
+                    startDateMillis = System.currentTimeMillis(),
+                    targetEndDateMillis = System.currentTimeMillis() + 86400000L * 30,
+                    colorTag = 3
                 )
             )
 

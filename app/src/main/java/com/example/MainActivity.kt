@@ -268,8 +268,8 @@ fun OneTrackerApp(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Navigation Items
-                NavDrawerItem.values().forEach { item ->
+                // Navigation Items (Tasks option is dormant and hidden from menu)
+                NavDrawerItem.values().filter { it.isVisible }.forEach { item ->
                     val isSelected = currentNavScreen == item && !isViewingDetail
                     NavigationDrawerItem(
                         icon = {
@@ -381,6 +381,9 @@ fun OneTrackerApp(
                 onBack = { jobTrackerViewModel.selectJob(null) },
                 onUpdateJob = { updated -> jobTrackerViewModel.updateJob(updated) },
                 onUpdateJobStatus = { status -> jobTrackerViewModel.updateJobStatus(currentJob!!.id, status) },
+                onChangeJobStatus = { fromStatus, toStatus, reason, holdDueDate ->
+                    jobTrackerViewModel.changeJobStatus(currentJob!!.id, fromStatus, toStatus, reason, holdDueDate)
+                },
                 onDeleteJob = { jobTrackerViewModel.deleteJob(currentJob!!.id) },
                 onAddLog = { dateMillis, summary, blockers, nextSteps, statusUpdate ->
                     jobTrackerViewModel.addLog(currentJob!!.id, dateMillis, summary, blockers, nextSteps, statusUpdate)
@@ -424,7 +427,8 @@ fun OneTrackerApp(
                     currentNavScreen = NavDrawerItem.JOB_TRACKER
                 },
                 onNavigateToTask = {
-                    currentNavScreen = NavDrawerItem.TASKS
+                    // Tasks option is dormant; preserved for future revival
+                    // currentNavScreen = NavDrawerItem.TASKS
                 }
             )
         } else {
@@ -506,11 +510,14 @@ fun OneTrackerApp(
                                 onGroupingChange = { jobTrackerViewModel.setGroupingOption(it) },
                                 onToggleCompactView = { jobTrackerViewModel.toggleCompactView() },
                                 onSelectJob = { jobTrackerViewModel.selectJob(it) },
-                                onCreateJob = { title, desc, status, priority, start, target, colorTag ->
-                                    jobTrackerViewModel.createJob(title, desc, status, priority, start, target, colorTag)
+                                onCreateJob = { title, desc, status, priority, start, target, colorTag, holdDueDate, holdReason ->
+                                    jobTrackerViewModel.createJob(title, desc, status, priority, start, target, colorTag, holdDueDate, holdReason)
                                 },
                                 onUpdateJob = { jobTrackerViewModel.updateJob(it) },
-                                onUpdateJobStatus = { id, status -> jobTrackerViewModel.updateJobStatus(id, status) },
+                                onUpdateJobStatus = { id, status, holdDueDate -> jobTrackerViewModel.updateJobStatus(id, status, holdDueDate) },
+                                onChangeJobStatus = { id, fromStatus, toStatus, reason, holdDueDate ->
+                                    jobTrackerViewModel.changeJobStatus(id, fromStatus, toStatus, reason, holdDueDate)
+                                },
                                 onDeleteJob = { jobTrackerViewModel.deleteJob(it) }
                             )
                         }
@@ -567,7 +574,8 @@ fun OneTrackerApp(
                                     currentNavScreen = NavDrawerItem.JOB_TRACKER
                                 },
                                 onNavigateToTasks = {
-                                    currentNavScreen = NavDrawerItem.TASKS
+                                    // Tasks option is dormant; preserved for future revival
+                                    // currentNavScreen = NavDrawerItem.TASKS
                                 }
                             )
                         }

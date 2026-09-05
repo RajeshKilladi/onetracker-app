@@ -335,9 +335,9 @@ fun StartWorkBlockSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Optional Linking to Job or Task
+            // Optional Linking to Deliverable (Job)
             Text(
-                text = "Link to Deliverable / Task (Optional)",
+                text = "Link to Deliverable (Optional)",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary
             )
@@ -456,7 +456,8 @@ fun StartWorkBlockSheet(
                         }
                     }
 
-                    if (availableTasks.isNotEmpty()) {
+                    val enableTaskLinking = false // Dormant: Task option hidden from UI, code preserved
+                    if (enableTaskLinking && availableTasks.isNotEmpty()) {
                         DropdownMenuItem(
                             text = {
                                 Text(

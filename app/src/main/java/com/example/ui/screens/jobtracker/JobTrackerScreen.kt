@@ -42,10 +42,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewHeadline
@@ -62,6 +64,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -105,11 +108,14 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// Fixed Colors for the 4 status counts
-val StatusColorTotal = Color(0xFFE65100)       // Orange
-val StatusColorInProgress = Color(0xFF1976D2)  // Blue
-val StatusColorBlocked = Color(0xFFD32F2F)     // Red
-val StatusColorCompleted = Color(0xFF388E3C)   // Green
+// Status Colors for the new 4-status set (Backlog, In Progress, On Hold, Completed)
+val StatusColorTotal = Color(0xFF4F46E5)       // Indigo for Total
+val StatusColorBacklog = Color(0xFF64748B)     // Neutral Slate Grey for Backlog
+val StatusColorInProgress = Color(0xFF1976D2)  // Blue for In Progress
+val StatusColorOnHold = Color(0xFFF57C00)      // Amber / Orange for On Hold
+val StatusColorCompleted = Color(0xFF388E3C)   // Green for Completed
+@Deprecated("Replaced by StatusColorOnHold")
+val StatusColorBlocked = Color(0xFFD32F2F)     // Legacy Red fallback
 
 /**
  * Progress Log Recency Classification for Job Cards:
@@ -203,7 +209,7 @@ fun JobTrackerScreen(
     filterStatus: String,
     searchQuery: String,
     sortOption: JobSortOption,
-    groupingOption: JobGrouping = JobGrouping.PRIORITY,
+    groupingOption: JobGrouping = JobGrouping.STATUS,
     isCompactView: Boolean = false,
     onFilterChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -218,23 +224,48 @@ fun JobTrackerScreen(
         priority: JobPriority,
         startDateMillis: Long,
         targetEndDateMillis: Long?,
-        colorTag: Int
-    ) -> Unit,
+        colorTag: Int,
+        holdDueDate: Long?,
+        holdReason: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onUpdateJob: (JobEntity) -> Unit,
-    onUpdateJobStatus: (Long, JobStatus) -> Unit,
+    onUpdateJobStatus: (Long, JobStatus, Long?) -> Unit = { _, _, _ -> },
+    onChangeJobStatus: (Long, JobStatus, JobStatus, String, Long?) -> Unit = { _, _, _, _, _ -> },
     onDeleteJob: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingJob by remember { mutableStateOf<JobEntity?>(null) }
     var deletingJobId by remember { mutableStateOf<Long?>(null) }
+    var statusTransitionRequest by remember { mutableStateOf<StatusTransitionRequest?>(null) }
     var isStatusExpanded by remember { mutableStateOf(false) }
 
-    // Counts for stats header
+    // Counts for stats header (Backlog, In Progress, On Hold, Completed, Total)
     val totalCount = allJobs.size
+    val backlogCount = allJobs.count { it.status == JobStatus.BACKLOG.name }
     val inProgressCount = allJobs.count { it.status == JobStatus.IN_PROGRESS.name }
-    val blockedCount = allJobs.count { it.status == JobStatus.BLOCKED.name }
+    val onHoldCount = allJobs.count { it.status == JobStatus.ON_HOLD.name || it.status == "BLOCKED" }
     val completedCount = allJobs.count { it.status == JobStatus.COMPLETED.name }
+
+    val handleStatusChange: (JobEntity, JobStatus) -> Unit = { job, targetStatus ->
+        val fromStatus = JobStatus.fromString(job.status)
+        if (fromStatus != targetStatus) {
+            if (fromStatus == JobStatus.BACKLOG && targetStatus == JobStatus.IN_PROGRESS) {
+                // b. Backlog to In progress: 1 log entry directly, no reason input required
+                onChangeJobStatus(job.id, fromStatus, targetStatus, "", null)
+            } else {
+                // All other transitions require asking the user for reason (+ hold date if ON_HOLD)
+                statusTransitionRequest = StatusTransitionRequest(
+                    jobId = job.id,
+                    jobTitle = job.title,
+                    fromStatus = fromStatus,
+                    toStatus = targetStatus,
+                    currentHoldDate = job.holdDueDate
+                )
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -258,11 +289,12 @@ fun JobTrackerScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // New Single Unified Top Row (Search, Sort, Group, View Toggle, Status Bar)
+            // New Single Unified Top Row (Search, Group, View Toggle, Status Bar)
             JobTrackerTopBar(
                 totalCount = totalCount,
+                backlogCount = backlogCount,
                 inProgressCount = inProgressCount,
-                blockedCount = blockedCount,
+                onHoldCount = onHoldCount,
                 completedCount = completedCount,
                 filterStatus = filterStatus,
                 searchQuery = searchQuery,
@@ -358,9 +390,7 @@ fun JobTrackerScreen(
                                         onClick = { onSelectJob(item.job.id) },
                                         onEdit = { editingJob = item.job },
                                         onDelete = { deletingJobId = item.job.id },
-                                        onStatusChange = { newStatus ->
-                                            onUpdateJobStatus(item.job.id, newStatus)
-                                        }
+                                        onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                     )
                                 } else {
                                     JobItemCard(
@@ -368,127 +398,47 @@ fun JobTrackerScreen(
                                         onClick = { onSelectJob(item.job.id) },
                                         onEdit = { editingJob = item.job },
                                         onDelete = { deletingJobId = item.job.id },
-                                        onStatusChange = { newStatus ->
-                                            onUpdateJobStatus(item.job.id, newStatus)
-                                        }
+                                        onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                     )
-                                }
-                            }
-                        }
-
-                        JobGrouping.PRIORITY -> {
-                            val highPriorityJobs = jobsWithStats.filter { it.job.priority == JobPriority.HIGH.name }
-                            val mediumPriorityJobs = jobsWithStats.filter { it.job.priority == JobPriority.MEDIUM.name }
-                            val lowPriorityJobs = jobsWithStats.filter { it.job.priority == JobPriority.LOW.name }
-
-                            if (highPriorityJobs.isNotEmpty()) {
-                                item(key = "header_priority_high") {
-                                    JobGroupSectionHeader(
-                                        title = "High Priority",
-                                        count = highPriorityJobs.size,
-                                        color = Color(0xFFD32F2F),
-                                        icon = Icons.Default.PriorityHigh
-                                    )
-                                }
-                                items(highPriorityJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (mediumPriorityJobs.isNotEmpty()) {
-                                item(key = "header_priority_medium") {
-                                    JobGroupSectionHeader(
-                                        title = "Medium Priority",
-                                        count = mediumPriorityJobs.size,
-                                        color = Color(0xFFF57C00),
-                                        icon = Icons.Default.Remove
-                                    )
-                                }
-                                items(mediumPriorityJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (lowPriorityJobs.isNotEmpty()) {
-                                item(key = "header_priority_low") {
-                                    JobGroupSectionHeader(
-                                        title = "Low Priority",
-                                        count = lowPriorityJobs.size,
-                                        color = Color(0xFF388E3C),
-                                        icon = Icons.Default.ArrowDownward
-                                    )
-                                }
-                                items(lowPriorityJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    }
                                 }
                             }
                         }
 
                         JobGrouping.STATUS -> {
+                            val backlogJobs = jobsWithStats.filter { it.job.status == JobStatus.BACKLOG.name }
                             val inProgressJobs = jobsWithStats.filter { it.job.status == JobStatus.IN_PROGRESS.name }
-                            val blockedJobs = jobsWithStats.filter { it.job.status == JobStatus.BLOCKED.name }
+                            val onHoldJobs = jobsWithStats.filter { it.job.status == JobStatus.ON_HOLD.name || it.job.status == "BLOCKED" }
                             val completedJobs = jobsWithStats.filter { it.job.status == JobStatus.COMPLETED.name }
-                            val onHoldJobs = jobsWithStats.filter { it.job.status == JobStatus.ON_HOLD.name }
+
+                            if (backlogJobs.isNotEmpty()) {
+                                item(key = "header_status_backlog") {
+                                    JobGroupSectionHeader(
+                                        title = "Backlog",
+                                        count = backlogJobs.size,
+                                        color = StatusColorBacklog,
+                                        icon = Icons.Default.Inbox
+                                    )
+                                }
+                                items(backlogJobs, key = { it.job.id }) { item ->
+                                    if (isCompactView) {
+                                        CompactJobItemRow(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
+                                        )
+                                    } else {
+                                        JobItemCard(
+                                            jobWithStats = item,
+                                            onClick = { onSelectJob(item.job.id) },
+                                            onEdit = { editingJob = item.job },
+                                            onDelete = { deletingJobId = item.job.id },
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
+                                        )
+                                    }
+                                }
+                            }
 
                             if (inProgressJobs.isNotEmpty()) {
                                 item(key = "header_status_in_progress") {
@@ -506,9 +456,7 @@ fun JobTrackerScreen(
                                             onClick = { onSelectJob(item.job.id) },
                                             onEdit = { editingJob = item.job },
                                             onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                         )
                                     } else {
                                         JobItemCard(
@@ -516,33 +464,29 @@ fun JobTrackerScreen(
                                             onClick = { onSelectJob(item.job.id) },
                                             onEdit = { editingJob = item.job },
                                             onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                         )
                                     }
                                 }
                             }
 
-                            if (blockedJobs.isNotEmpty()) {
-                                item(key = "header_status_blocked") {
+                            if (onHoldJobs.isNotEmpty()) {
+                                item(key = "header_status_on_hold") {
                                     JobGroupSectionHeader(
-                                        title = "Blocked",
-                                        count = blockedJobs.size,
-                                        color = StatusColorBlocked,
-                                        icon = Icons.Default.Block
+                                        title = "On Hold",
+                                        count = onHoldJobs.size,
+                                        color = StatusColorOnHold,
+                                        icon = Icons.Default.PauseCircle
                                     )
                                 }
-                                items(blockedJobs, key = { it.job.id }) { item ->
+                                items(onHoldJobs, key = { it.job.id }) { item ->
                                     if (isCompactView) {
                                         CompactJobItemRow(
                                             jobWithStats = item,
                                             onClick = { onSelectJob(item.job.id) },
                                             onEdit = { editingJob = item.job },
                                             onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                         )
                                     } else {
                                         JobItemCard(
@@ -550,9 +494,7 @@ fun JobTrackerScreen(
                                             onClick = { onSelectJob(item.job.id) },
                                             onEdit = { editingJob = item.job },
                                             onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                         )
                                     }
                                 }
@@ -574,9 +516,7 @@ fun JobTrackerScreen(
                                             onClick = { onSelectJob(item.job.id) },
                                             onEdit = { editingJob = item.job },
                                             onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                         )
                                     } else {
                                         JobItemCard(
@@ -584,43 +524,7 @@ fun JobTrackerScreen(
                                             onClick = { onSelectJob(item.job.id) },
                                             onEdit = { editingJob = item.job },
                                             onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (onHoldJobs.isNotEmpty()) {
-                                item(key = "header_status_on_hold") {
-                                    JobGroupSectionHeader(
-                                        title = "On Hold",
-                                        count = onHoldJobs.size,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        icon = Icons.Default.PauseCircle
-                                    )
-                                }
-                                items(onHoldJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus ->
-                                                onUpdateJobStatus(item.job.id, newStatus)
-                                            }
+                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
                                         )
                                     }
                                 }
@@ -667,8 +571,8 @@ fun JobTrackerScreen(
         JobFormDialog(
             job = null,
             onDismiss = { showCreateDialog = false },
-            onConfirm = { title, description, status, priority, startDate, targetEndDate, colorTag ->
-                onCreateJob(title, description, status, priority, startDate, targetEndDate, colorTag)
+            onConfirm = { title, description, status, priority, startDate, targetEndDate, colorTag, holdDueDate, reason ->
+                onCreateJob(title, description, status, priority, startDate, targetEndDate, colorTag, holdDueDate, reason)
                 showCreateDialog = false
             }
         )
@@ -679,19 +583,37 @@ fun JobTrackerScreen(
         JobFormDialog(
             job = editingJob,
             onDismiss = { editingJob = null },
-            onConfirm = { title, description, status, priority, startDate, targetEndDate, colorTag ->
+            onConfirm = { title, description, status, priority, startDate, targetEndDate, colorTag, holdDueDate, reason ->
+                val prevJob = editingJob!!
+                val prevStatus = JobStatus.fromString(prevJob.status)
                 onUpdateJob(
-                    editingJob!!.copy(
+                    prevJob.copy(
                         title = title,
                         description = description,
                         status = status.name,
                         priority = priority.name,
                         startDateMillis = startDate,
                         targetEndDateMillis = targetEndDate,
-                        colorTag = colorTag
+                        colorTag = colorTag,
+                        holdDueDate = holdDueDate
                     )
                 )
+                if (prevStatus != status) {
+                    onChangeJobStatus(prevJob.id, prevStatus, status, reason, holdDueDate)
+                }
                 editingJob = null
+            }
+        )
+    }
+
+    // Status Transition Dialog (Prompt for reason / hold date)
+    statusTransitionRequest?.let { req ->
+        StatusTransitionDialog(
+            request = req,
+            onDismiss = { statusTransitionRequest = null },
+            onConfirm = { reason, holdDueDate ->
+                onChangeJobStatus(req.jobId, req.fromStatus, req.toStatus, reason, holdDueDate)
+                statusTransitionRequest = null
             }
         )
     }
@@ -746,24 +668,24 @@ fun JobTrackerScreen(
 @Composable
 private fun JobTrackerTopBar(
     totalCount: Int,
+    backlogCount: Int,
     inProgressCount: Int,
-    blockedCount: Int,
+    onHoldCount: Int,
     completedCount: Int,
     filterStatus: String,
     searchQuery: String,
-    sortOption: JobSortOption,
+    @Suppress("UNUSED_PARAMETER") sortOption: JobSortOption, // Kept dormant per Change 3
     groupingOption: JobGrouping,
     isCompactView: Boolean,
     onFilterChange: (String) -> Unit,
     onSearchChange: (String) -> Unit,
-    onSortChange: (JobSortOption) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onSortChange: (JobSortOption) -> Unit, // Kept dormant per Change 3
     onGroupingChange: (JobGrouping) -> Unit,
     onToggleCompactView: () -> Unit,
     isStatusExpanded: Boolean,
     onSetStatusExpanded: (Boolean) -> Unit
 ) {
     var isSearchExpanded by remember { mutableStateOf(false) }
-    var showSortMenu by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isSearchExpanded) {
@@ -776,11 +698,12 @@ private fun JobTrackerTopBar(
     val hasActiveSearch = searchQuery.isNotBlank()
 
     // Overflow checks
+    val backlogOverflow = backlogCount > 99
     val inProgressOverflow = inProgressCount > 99
-    val blockedOverflow = blockedCount > 99
+    val onHoldOverflow = onHoldCount > 99
     val totalOverflow = totalCount > 999
     val completedOverflow = completedCount > 999
-    val hasAnyOverflow = inProgressOverflow || blockedOverflow || totalOverflow || completedOverflow
+    val hasAnyOverflow = backlogOverflow || inProgressOverflow || onHoldOverflow || totalOverflow || completedOverflow
 
     Box(
         modifier = Modifier
@@ -882,13 +805,31 @@ private fun JobTrackerTopBar(
                             ExpandedStatusItem(
                                 count = totalCount,
                                 maxLimit = 999,
-                                label = "Total Jobs",
+                                label = "Total",
                                 color = StatusColorTotal,
                                 isSelected = filterStatus == "ALL",
                                 isTappable = true,
                                 onClick = {
                                     onSearchChange("")
                                     onFilterChange("ALL")
+                                }
+                            )
+
+                            // Backlog (Indigo)
+                            ExpandedStatusItem(
+                                count = backlogCount,
+                                maxLimit = 99,
+                                label = "Backlog",
+                                color = StatusColorBacklog,
+                                isSelected = filterStatus == "BACKLOG",
+                                isTappable = true,
+                                onClick = {
+                                    if (filterStatus == "BACKLOG") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("BACKLOG")
+                                    }
                                 }
                             )
 
@@ -910,20 +851,20 @@ private fun JobTrackerTopBar(
                                 }
                             )
 
-                            // Blocked (Red)
+                            // On Hold (Amber)
                             ExpandedStatusItem(
-                                count = blockedCount,
+                                count = onHoldCount,
                                 maxLimit = 99,
-                                label = "Blocked",
-                                color = StatusColorBlocked,
-                                isSelected = filterStatus == "BLOCKED",
+                                label = "On Hold",
+                                color = StatusColorOnHold,
+                                isSelected = filterStatus == "ON_HOLD",
                                 isTappable = true,
                                 onClick = {
-                                    if (filterStatus == "BLOCKED") {
+                                    if (filterStatus == "ON_HOLD") {
                                         onFilterChange("ALL")
                                     } else {
                                         onSearchChange("")
-                                        onFilterChange("BLOCKED")
+                                        onFilterChange("ON_HOLD")
                                     }
                                 }
                             )
@@ -971,8 +912,9 @@ private fun JobTrackerTopBar(
                                     text = buildString {
                                         append("Count limit exceeded: ")
                                         val items = mutableListOf<String>()
+                                        if (backlogOverflow) items.add("Backlog (max 99)")
                                         if (inProgressOverflow) items.add("In Progress (max 99)")
-                                        if (blockedOverflow) items.add("Blocked (max 99)")
+                                        if (onHoldOverflow) items.add("On Hold (max 99)")
                                         if (totalOverflow) items.add("Total (max 999)")
                                         if (completedOverflow) items.add("Completed (max 999)")
                                         append(items.joinToString(", "))
@@ -987,14 +929,15 @@ private fun JobTrackerTopBar(
                 }
             }
 
-            // STATE 3: Default Compact 3-Element Single Row (Search 1/4, Sort 1/4, Status Bar 1/2)
+            // STATE 3: Default Compact Single Row (Search Box, Group, View Toggle, Status Bar)
+            // Sort UI is removed per Change 3 instructions (dormant)
             else -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1. SEARCH BOX (~1/4 of row)
+                    // 1. SEARCH BOX
                     Surface(
                         onClick = { isSearchExpanded = true },
                         shape = RoundedCornerShape(14.dp),
@@ -1004,7 +947,7 @@ private fun JobTrackerTopBar(
                             if (hasActiveSearch) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.2f)
                             .height(44.dp)
                             .testTag("job_topbar_search_box")
                     ) {
@@ -1034,125 +977,7 @@ private fun JobTrackerTopBar(
                         }
                     }
 
-                    // 2. SORT BOX (~1/4 of row)
-                    Box(modifier = Modifier.weight(1f)) {
-                        val isSorted = sortOption != JobSortOption.NONE
-                        Surface(
-                            onClick = { showSortMenu = true },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSorted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSorted) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .testTag("job_topbar_sort_box")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Sort,
-                                    contentDescription = "Sort Jobs",
-                                    tint = if (isSorted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = sortOption.shortLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSorted) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSorted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
-                        // Dropdown with exactly 4 options
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Deadline date",
-                                        fontWeight = if (sortOption == JobSortOption.DEADLINE) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (sortOption == JobSortOption.DEADLINE) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                onClick = {
-                                    onSortChange(JobSortOption.DEADLINE)
-                                    showSortMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Last updated date",
-                                        fontWeight = if (sortOption == JobSortOption.LAST_UPDATED) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (sortOption == JobSortOption.LAST_UPDATED) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                onClick = {
-                                    onSortChange(JobSortOption.LAST_UPDATED)
-                                    showSortMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Creation date",
-                                        fontWeight = if (sortOption == JobSortOption.CREATION_DATE) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (sortOption == JobSortOption.CREATION_DATE) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                onClick = {
-                                    onSortChange(JobSortOption.CREATION_DATE)
-                                    showSortMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "None",
-                                        fontWeight = if (sortOption == JobSortOption.NONE) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (sortOption == JobSortOption.NONE) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                onClick = {
-                                    onSortChange(JobSortOption.NONE)
-                                    showSortMenu = false
-                                }
-                            )
-                        }
-                    }
-
-                    // GROUP BUTTON (None, Priority, Status)
+                    // 2. GROUP BUTTON (Status or None; Priority removed per Change 2)
                     Box {
                         var showGroupMenu by remember { mutableStateOf(false) }
                         val isGrouped = groupingOption != JobGrouping.NONE
@@ -1188,24 +1013,7 @@ private fun JobTrackerTopBar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Priority (High, Medium, Low)",
-                                        fontWeight = if (groupingOption == JobGrouping.PRIORITY) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (groupingOption == JobGrouping.PRIORITY) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                },
-                                onClick = {
-                                    onGroupingChange(JobGrouping.PRIORITY)
-                                    showGroupMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Status (In Progress, Blocked, Completed)",
+                                        text = "Status (Backlog, In Progress, On Hold, Completed)",
                                         fontWeight = if (groupingOption == JobGrouping.STATUS) FontWeight.Bold else FontWeight.Normal
                                     )
                                 },
@@ -1239,7 +1047,7 @@ private fun JobTrackerTopBar(
                         }
                     }
 
-                    // VIEW TOGGLE BUTTON (Compact Title-Only vs Detailed Cards)
+                    // 3. VIEW TOGGLE BUTTON (Compact Title-Only vs Detailed Cards)
                     Surface(
                         onClick = onToggleCompactView,
                         shape = RoundedCornerShape(14.dp),
@@ -1265,20 +1073,20 @@ private fun JobTrackerTopBar(
                         }
                     }
 
-                    // 3. STATUS / FILTER BAR (largest share)
+                    // 4. STATUS / FILTER BAR (largest share)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                         modifier = Modifier
-                            .weight(2f)
+                            .weight(2.4f)
                             .height(44.dp)
                             .testTag("job_topbar_status_bar")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 4.dp),
+                                .padding(horizontal = 2.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1295,6 +1103,25 @@ private fun JobTrackerTopBar(
                                 },
                                 onTapOrHoldLongPress = { onSetStatusExpanded(true) },
                                 testTag = "status_total_count"
+                            )
+
+                            // Backlog (Indigo)
+                            CompactStatusNumber(
+                                count = backlogCount,
+                                maxLimit = 99,
+                                color = StatusColorBacklog,
+                                isSelected = filterStatus == "BACKLOG",
+                                isTappable = true,
+                                onTap = {
+                                    if (filterStatus == "BACKLOG") {
+                                        onFilterChange("ALL")
+                                    } else {
+                                        onSearchChange("")
+                                        onFilterChange("BACKLOG")
+                                    }
+                                },
+                                onTapOrHoldLongPress = { onSetStatusExpanded(true) },
+                                testTag = "status_backlog_count"
                             )
 
                             // In Progress (Blue)
@@ -1316,23 +1143,23 @@ private fun JobTrackerTopBar(
                                 testTag = "status_in_progress_count"
                             )
 
-                            // Blocked (Red)
+                            // On Hold (Amber)
                             CompactStatusNumber(
-                                count = blockedCount,
+                                count = onHoldCount,
                                 maxLimit = 99,
-                                color = StatusColorBlocked,
-                                isSelected = filterStatus == "BLOCKED",
+                                color = StatusColorOnHold,
+                                isSelected = filterStatus == "ON_HOLD",
                                 isTappable = true,
                                 onTap = {
-                                    if (filterStatus == "BLOCKED") {
+                                    if (filterStatus == "ON_HOLD") {
                                         onFilterChange("ALL")
                                     } else {
                                         onSearchChange("")
-                                        onFilterChange("BLOCKED")
+                                        onFilterChange("ON_HOLD")
                                     }
                                 },
                                 onTapOrHoldLongPress = { onSetStatusExpanded(true) },
-                                testTag = "status_blocked_count"
+                                testTag = "status_on_hold_count"
                             )
 
                             // Completed (Green)
@@ -1716,12 +1543,11 @@ private fun JobItemCard(
     var showMenu by remember { mutableStateOf(false) }
 
     val status = JobStatus.fromString(job.status)
-    val priority = JobPriority.fromString(job.priority)
     val statusColor = when (status) {
+        JobStatus.BACKLOG -> StatusColorBacklog
         JobStatus.IN_PROGRESS -> StatusColorInProgress
-        JobStatus.BLOCKED -> StatusColorBlocked
+        JobStatus.ON_HOLD -> StatusColorOnHold
         JobStatus.COMPLETED -> StatusColorCompleted
-        JobStatus.ON_HOLD -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val dateFormat = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
@@ -1798,6 +1624,14 @@ private fun JobItemCard(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Mark Backlog") },
+                            leadingIcon = { Icon(Icons.Default.Inbox, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onStatusChange(JobStatus.BACKLOG)
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Mark In Progress") },
                             leadingIcon = { Icon(Icons.Default.HourglassTop, contentDescription = null) },
                             onClick = {
@@ -1806,11 +1640,11 @@ private fun JobItemCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Mark Blocked") },
-                            leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                            text = { Text("Mark On Hold") },
+                            leadingIcon = { Icon(Icons.Default.PauseCircle, contentDescription = null) },
                             onClick = {
                                 showMenu = false
-                                onStatusChange(JobStatus.BLOCKED)
+                                onStatusChange(JobStatus.ON_HOLD)
                             }
                         )
                         DropdownMenuItem(
@@ -1821,6 +1655,7 @@ private fun JobItemCard(
                                 onStatusChange(JobStatus.COMPLETED)
                             }
                         )
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Delete Job", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
@@ -1848,17 +1683,14 @@ private fun JobItemCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Status and Priority Chips Row
+            // Status and Date Chips Row (Priority removed per Change 2)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Status Badge
-                StatusBadge(status = status)
-
-                // Priority Badge
-                PriorityBadge(priority = priority)
+                StatusBadge(status = status, holdDueDate = job.holdDueDate)
 
                 Spacer(modifier = Modifier.weight(1f))
 
@@ -2026,16 +1858,12 @@ private fun CompactJobItemRow(
     onStatusChange: (JobStatus) -> Unit
 ) {
     val job = jobWithStats.job
-    val status = try {
-        JobStatus.valueOf(job.status)
-    } catch (e: Exception) {
-        JobStatus.IN_PROGRESS
-    }
+    val status = JobStatus.fromString(job.status)
     val statusColor = when (status) {
+        JobStatus.BACKLOG -> StatusColorBacklog
         JobStatus.IN_PROGRESS -> StatusColorInProgress
-        JobStatus.BLOCKED -> StatusColorBlocked
+        JobStatus.ON_HOLD -> StatusColorOnHold
         JobStatus.COMPLETED -> StatusColorCompleted
-        JobStatus.ON_HOLD -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     var showMenu by remember { mutableStateOf(false) }
 
@@ -2069,7 +1897,7 @@ private fun CompactJobItemRow(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Job Title colored according to status category (In Progress, Blocked, Completed, On Hold)
+            // Job Title colored according to status category (Backlog, In Progress, On Hold, Completed)
             Text(
                 text = job.title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -2109,6 +1937,14 @@ private fun CompactJobItemRow(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Mark Backlog") },
+                        leadingIcon = { Icon(Icons.Default.Inbox, contentDescription = null) },
+                        onClick = {
+                            showMenu = false
+                            onStatusChange(JobStatus.BACKLOG)
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Mark In Progress") },
                         leadingIcon = { Icon(Icons.Default.HourglassTop, contentDescription = null) },
                         onClick = {
@@ -2117,11 +1953,11 @@ private fun CompactJobItemRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Mark Blocked") },
-                        leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                        text = { Text("Mark On Hold") },
+                        leadingIcon = { Icon(Icons.Default.PauseCircle, contentDescription = null) },
                         onClick = {
                             showMenu = false
-                            onStatusChange(JobStatus.BLOCKED)
+                            onStatusChange(JobStatus.ON_HOLD)
                         }
                     )
                     DropdownMenuItem(
@@ -2132,6 +1968,7 @@ private fun CompactJobItemRow(
                             onStatusChange(JobStatus.COMPLETED)
                         }
                     )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Delete Job", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
@@ -2147,28 +1984,35 @@ private fun CompactJobItemRow(
 }
 
 @Composable
-fun StatusBadge(status: JobStatus) {
+fun StatusBadge(status: JobStatus, holdDueDate: Long? = null) {
     val (containerColor, contentColor, icon) = when (status) {
+        JobStatus.BACKLOG -> Triple(
+            StatusColorBacklog.copy(alpha = 0.15f),
+            StatusColorBacklog,
+            Icons.Default.Inbox
+        )
         JobStatus.IN_PROGRESS -> Triple(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
+            StatusColorInProgress.copy(alpha = 0.15f),
+            StatusColorInProgress,
             Icons.Default.HourglassTop
         )
-        JobStatus.BLOCKED -> Triple(
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-            Icons.Default.Block
-        )
         JobStatus.ON_HOLD -> Triple(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
+            StatusColorOnHold.copy(alpha = 0.15f),
+            StatusColorOnHold,
             Icons.Default.PauseCircle
         )
         JobStatus.COMPLETED -> Triple(
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
+            StatusColorCompleted.copy(alpha = 0.15f),
+            StatusColorCompleted,
             Icons.Default.CheckCircle
         )
+    }
+
+    val dateFormat = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
+    val label = if (status == JobStatus.ON_HOLD && holdDueDate != null) {
+        "On Hold (until ${dateFormat.format(Date(holdDueDate))})"
+    } else {
+        status.displayName
     }
 
     Surface(
@@ -2187,7 +2031,7 @@ fun StatusBadge(status: JobStatus) {
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = status.displayName,
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = contentColor,
@@ -2197,6 +2041,7 @@ fun StatusBadge(status: JobStatus) {
     }
 }
 
+@Deprecated("Priority removed from UI per Change 2")
 @Composable
 fun PriorityBadge(priority: JobPriority) {
     val (color, label) = when (priority) {
@@ -2232,22 +2077,37 @@ fun JobFormDialog(
         priority: JobPriority,
         startDate: Long,
         targetEndDate: Long?,
-        colorTag: Int
+        colorTag: Int,
+        holdDueDate: Long?,
+        reason: String
     ) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(job?.title ?: "") }
     var description by remember { mutableStateOf(job?.description ?: "") }
-    val status = remember { job?.let { JobStatus.fromString(it.status) } ?: JobStatus.IN_PROGRESS }
-    var priority by remember { mutableStateOf(job?.let { JobPriority.fromString(it.priority) } ?: JobPriority.MEDIUM) }
+    var status by remember {
+        mutableStateOf(job?.let { JobStatus.fromString(it.status) } ?: JobStatus.BACKLOG)
+    }
+    val originalStatus = remember { job?.let { JobStatus.fromString(it.status) } ?: JobStatus.BACKLOG }
+    var holdReason by remember { mutableStateOf("") }
+    // Priority deprecated per Change 2, kept internally for model compatibility
+    val priority = remember { job?.let { JobPriority.fromString(it.priority) } ?: JobPriority.MEDIUM }
     val selectedColorIndex = remember { job?.colorTag ?: 0 }
     var startDateMillis by remember { mutableLongStateOf(job?.startDateMillis ?: System.currentTimeMillis()) }
     var targetEndDateMillis by remember { mutableStateOf(job?.targetEndDateMillis) }
+    var holdDueDateMillis by remember { mutableStateOf(job?.holdDueDate) }
 
     var showDiscardConfirm by remember { mutableStateOf(false) }
 
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
     val focusRequester = remember { FocusRequester() }
+
+    val isReasonRequired = when {
+        job == null -> status == JobStatus.ON_HOLD
+        status != originalStatus -> !(originalStatus == JobStatus.BACKLOG && status == JobStatus.IN_PROGRESS)
+        else -> false
+    }
+    val canSave = title.isNotBlank() && (!isReasonRequired || holdReason.isNotBlank())
 
     LaunchedEffect(Unit) {
         delay(150)
@@ -2260,11 +2120,12 @@ fun JobFormDialog(
 
     // Check if user has entered or changed any data
     val hasUnsavedChanges = if (job == null) {
-        title.isNotBlank() || description.isNotBlank() || targetEndDateMillis != null
+        title.isNotBlank() || description.isNotBlank() || targetEndDateMillis != null || status != JobStatus.BACKLOG || holdDueDateMillis != null
     } else {
         title != job.title ||
         description != job.description ||
-        priority.name != job.priority ||
+        status.name != job.status ||
+        holdDueDateMillis != job.holdDueDate ||
         startDateMillis != job.startDateMillis ||
         targetEndDateMillis != job.targetEndDateMillis
     }
@@ -2354,32 +2215,115 @@ fun JobFormDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                // Priority Selection - Inline Beside Label to save vertical space
-                Row(
+                // Status Selection
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Priority:",
+                        text = "Status:",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        JobPriority.values().forEach { p ->
+                        listOf(
+                            JobStatus.BACKLOG,
+                            JobStatus.IN_PROGRESS,
+                            JobStatus.ON_HOLD,
+                            JobStatus.COMPLETED
+                        ).forEach { s ->
                             FilterChip(
-                                selected = priority == p,
-                                onClick = { priority = p },
-                                label = { Text(p.displayName, fontSize = 12.sp) },
+                                selected = status == s,
+                                onClick = { status = s },
+                                label = { Text(s.displayName, fontSize = 11.sp) },
                                 shape = RoundedCornerShape(10.dp)
                             )
                         }
                     }
+                }
+
+                // Hold Due Date Picker (shown only when ON_HOLD)
+                if (status == JobStatus.ON_HOLD) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Pending Until (Hold Due Date)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusColorOnHold
+                            )
+                            Text(
+                                text = holdDueDateMillis?.let { dateFormat.format(Date(it)) } ?: "No due date set",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        Row {
+                            if (holdDueDateMillis != null) {
+                                TextButton(onClick = { holdDueDateMillis = null }) {
+                                    Text("Clear")
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    val cal = Calendar.getInstance()
+                                    holdDueDateMillis?.let { cal.timeInMillis = it }
+                                    DatePickerDialog(
+                                        context,
+                                        { _: DatePicker, year: Int, month: Int, day: Int ->
+                                            val selectedCal = Calendar.getInstance().apply {
+                                                set(year, month, day, 23, 59, 59)
+                                            }
+                                            holdDueDateMillis = selectedCal.timeInMillis
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                }
+                            ) {
+                                Text(if (holdDueDateMillis == null) "Set Date" else "Change")
+                            }
+                        }
+                    }
+
+                    // Hold Reason textfield
+                    OutlinedTextField(
+                        value = holdReason,
+                        onValueChange = { holdReason = it },
+                        label = { Text("Hold Reason *") },
+                        placeholder = { Text("e.g. Blocked on dependency, client approval pending") },
+                        minLines = 2,
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("job_hold_reason_input"),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                } else if (job != null && status != originalStatus && !(originalStatus == JobStatus.BACKLOG && status == JobStatus.IN_PROGRESS)) {
+                    // Reason for moving to new status
+                    OutlinedTextField(
+                        value = holdReason,
+                        onValueChange = { holdReason = it },
+                        label = { Text("Reason for moving to ${status.displayName} *") },
+                        placeholder = { Text("Enter reason...") },
+                        minLines = 2,
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("job_status_change_reason_input"),
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
 
                 // Target Date Picker
@@ -2434,7 +2378,7 @@ fun JobFormDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (title.isNotBlank()) {
+                    if (canSave) {
                         onConfirm(
                             title,
                             description,
@@ -2442,10 +2386,13 @@ fun JobFormDialog(
                             priority,
                             startDateMillis,
                             targetEndDateMillis,
-                            selectedColorIndex
+                            selectedColorIndex,
+                            if (status == JobStatus.ON_HOLD) holdDueDateMillis else null,
+                            holdReason.trim()
                         )
                     }
                 },
+                enabled = canSave,
                 modifier = Modifier.testTag("save_job_button")
             ) {
                 Text(if (job == null) "Create Job" else "Save Changes")

@@ -30,6 +30,12 @@ interface JobDao {
     @Query("UPDATE jobs SET status = :status, completedDateMillis = :completedDateMillis WHERE id = :id")
     suspend fun updateJobStatus(id: Long, status: String, completedDateMillis: Long?)
 
+    @Query("UPDATE jobs SET status = :status, completedDateMillis = :completedDateMillis, holdDueDate = :holdDueDate WHERE id = :id")
+    suspend fun updateJobStatusWithHold(id: Long, status: String, completedDateMillis: Long?, holdDueDate: Long?)
+
+    @Query("SELECT * FROM jobs WHERE status = :status")
+    suspend fun getJobsByStatus(status: String): List<JobEntity>
+
     @Query("DELETE FROM jobs WHERE id = :id")
     suspend fun deleteJobById(id: Long)
 

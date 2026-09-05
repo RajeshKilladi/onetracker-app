@@ -19,7 +19,8 @@ enum class NavDrawerItem(
     val title: String,
     val subtitle: String,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val unselectedIcon: ImageVector,
+    val isVisible: Boolean = true
 ) {
     JOB_TRACKER(
         title = "Job Tracker",
@@ -31,7 +32,8 @@ enum class NavDrawerItem(
         title = "Tasks",
         subtitle = "Single-window task list",
         selectedIcon = Icons.AutoMirrored.Filled.Assignment,
-        unselectedIcon = Icons.AutoMirrored.Outlined.Assignment
+        unselectedIcon = Icons.AutoMirrored.Outlined.Assignment,
+        isVisible = false // Dormant: hidden from interface, code fully preserved
     ),
     NOTES(
         title = "Notes",

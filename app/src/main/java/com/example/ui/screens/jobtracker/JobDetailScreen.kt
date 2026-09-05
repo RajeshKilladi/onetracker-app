@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
@@ -105,7 +106,8 @@ fun JobDetailScreen(
     logs: List<JobLogEntity>,
     onBack: () -> Unit,
     onUpdateJob: (JobEntity) -> Unit,
-    onUpdateJobStatus: (JobStatus) -> Unit,
+    onUpdateJobStatus: (JobStatus) -> Unit = {},
+    onChangeJobStatus: (fromStatus: JobStatus, toStatus: JobStatus, reason: String, holdDueDate: Long?) -> Unit = { _, _, _, _ -> },
     onDeleteJob: () -> Unit,
     onAddLog: (
         dateMillis: Long,
@@ -129,7 +131,26 @@ fun JobDetailScreen(
     var deletingLogId by remember { mutableStateOf<Long?>(null) }
     var showEditJobDialog by remember { mutableStateOf(false) }
     var showDeleteJobConfirm by remember { mutableStateOf(false) }
+    var statusTransitionRequest by remember { mutableStateOf<StatusTransitionRequest?>(null) }
     var showMenu by remember { mutableStateOf(false) }
+
+    val handleStatusChange: (JobStatus) -> Unit = { targetStatus ->
+        val fromStatus = JobStatus.fromString(job.status)
+        if (fromStatus != targetStatus) {
+            if (fromStatus == JobStatus.BACKLOG && targetStatus == JobStatus.IN_PROGRESS) {
+                // Backlog to In Progress: 1 log entry directly
+                onChangeJobStatus(fromStatus, targetStatus, "", null)
+            } else {
+                statusTransitionRequest = StatusTransitionRequest(
+                    jobId = job.id,
+                    jobTitle = job.title,
+                    fromStatus = fromStatus,
+                    toStatus = targetStatus,
+                    currentHoldDate = job.holdDueDate
+                )
+            }
+        }
+    }
 
     var showAddNoteDialog by remember { mutableStateOf(false) }
     var noteToEdit by remember { mutableStateOf<NoteEntity?>(null) }
@@ -141,15 +162,16 @@ fun JobDetailScreen(
     val status = JobStatus.fromString(job.status)
     val priority = JobPriority.fromString(job.priority)
     val statusColor = when (status) {
+        JobStatus.BACKLOG -> StatusColorBacklog
         JobStatus.IN_PROGRESS -> StatusColorInProgress
-        JobStatus.BLOCKED -> StatusColorBlocked
+        JobStatus.ON_HOLD -> StatusColorOnHold
         JobStatus.COMPLETED -> StatusColorCompleted
-        JobStatus.ON_HOLD -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
     val startDateStr = dateFormat.format(Date(job.startDateMillis))
     val targetEndDateStr = job.targetEndDateMillis?.let { dateFormat.format(Date(it)) }
+    val holdDueDateStr = job.holdDueDate?.let { dateFormat.format(Date(it)) }
 
     Scaffold(
         modifier = modifier
@@ -204,19 +226,27 @@ fun JobDetailScreen(
                                 onDismissRequest = { showMenu = false }
                             ) {
                                 DropdownMenuItem(
+                                    text = { Text("Set Backlog") },
+                                    leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        handleStatusChange(JobStatus.BACKLOG)
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Set In Progress") },
                                     leadingIcon = { Icon(Icons.Default.HourglassTop, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
-                                        onUpdateJobStatus(JobStatus.IN_PROGRESS)
+                                        handleStatusChange(JobStatus.IN_PROGRESS)
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Set Blocked") },
-                                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                                    text = { Text("Set On Hold") },
+                                    leadingIcon = { Icon(Icons.Default.PauseCircle, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
-                                        onUpdateJobStatus(JobStatus.BLOCKED)
+                                        handleStatusChange(JobStatus.ON_HOLD)
                                     }
                                 )
                                 DropdownMenuItem(
@@ -224,7 +254,7 @@ fun JobDetailScreen(
                                     leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
-                                        onUpdateJobStatus(JobStatus.COMPLETED)
+                                        handleStatusChange(JobStatus.COMPLETED)
                                     }
                                 )
                                 HorizontalDivider()
@@ -308,7 +338,33 @@ fun JobDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         StatusBadge(status = status)
-                        PriorityBadge(priority = priority)
+                        if (status == JobStatus.ON_HOLD && holdDueDateStr != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = StatusColorOnHold.copy(alpha = 0.15f),
+                                border = BorderStroke(0.5.dp, StatusColorOnHold.copy(alpha = 0.3f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = StatusColorOnHold,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Hold due: $holdDueDateStr",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = StatusColorOnHold,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.weight(1f))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -728,7 +784,8 @@ fun JobDetailScreen(
         JobFormDialog(
             job = job,
             onDismiss = { showEditJobDialog = false },
-            onConfirm = { title, description, jobStatus, jobPriority, startDate, targetEndDate, colorTagIdx ->
+            onConfirm = { title, description, jobStatus, jobPriority, startDate, targetEndDate, colorTagIdx, holdDueDate, reason ->
+                val prevStatus = JobStatus.fromString(job.status)
                 onUpdateJob(
                     job.copy(
                         title = title,
@@ -737,10 +794,26 @@ fun JobDetailScreen(
                         priority = jobPriority.name,
                         startDateMillis = startDate,
                         targetEndDateMillis = targetEndDate,
-                        colorTag = colorTagIdx
+                        colorTag = colorTagIdx,
+                        holdDueDate = holdDueDate
                     )
                 )
+                if (prevStatus != jobStatus) {
+                    onChangeJobStatus(prevStatus, jobStatus, reason, holdDueDate)
+                }
                 showEditJobDialog = false
+            }
+        )
+    }
+
+    // Status Transition Dialog (Prompt for reason / hold date)
+    statusTransitionRequest?.let { req ->
+        StatusTransitionDialog(
+            request = req,
+            onDismiss = { statusTransitionRequest = null },
+            onConfirm = { reason, holdDueDate ->
+                onChangeJobStatus(req.fromStatus, req.toStatus, reason, holdDueDate)
+                statusTransitionRequest = null
             }
         )
     }

@@ -362,7 +362,8 @@ fun NotesScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        NoteFilter.values().forEach { filter ->
+                        // Filter Chips Row (Task filter option is dormant / hidden)
+                        NoteFilter.values().filter { it != NoteFilter.LINKED_TASK }.forEach { filter ->
                             val isSelected = filterOption == filter
                             FilterChip(
                                 selected = isSelected,

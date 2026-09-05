@@ -29,6 +29,8 @@ enum class JobViewTab {
     NOTES
 }
 
+// NOTE: JobSortOption is intentionally dormant in the UI per requirements.
+// The sorting logic and state pipeline are preserved intact so they can be re-enabled later without rebuilding.
 enum class JobSortOption(val displayName: String, val shortLabel: String) {
     NONE("None", "Sort"),
     DEADLINE("Deadline date", "Deadline"),
@@ -38,8 +40,20 @@ enum class JobSortOption(val displayName: String, val shortLabel: String) {
 
 enum class JobGrouping(val displayName: String, val shortLabel: String) {
     NONE("None", "Group"),
-    PRIORITY("Priority", "Priority"),
-    STATUS("Status", "Status")
+    STATUS("Status", "Status");
+
+    companion object {
+        fun fromStringOrDefault(value: String?): JobGrouping {
+            if (value == null || value.equals("PRIORITY", ignoreCase = true)) {
+                return STATUS
+            }
+            return try {
+                JobGrouping.valueOf(value)
+            } catch (e: Exception) {
+                STATUS
+            }
+        }
+    }
 }
 
 data class JobWithStats(
@@ -57,6 +71,7 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     init {
         val db = AppDatabase.getInstance(application)
         repository = JobRepository(db.jobDao())
+        checkAndRevertOverdueOnHoldJobs()
     }
 
     val allJobs: StateFlow<List<JobEntity>> =
@@ -76,13 +91,12 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     val selectedJobId = MutableStateFlow<Long?>(null)
     val filterStatus = MutableStateFlow(JobStatus.IN_PROGRESS.name)
     val searchQuery = MutableStateFlow("")
+
+    // Dormant sort option: Intentionally preserved in ViewModel for future re-enablement.
     val sortOption = MutableStateFlow(JobSortOption.NONE)
+
     val groupingOption = MutableStateFlow(
-        try {
-            JobGrouping.valueOf(prefs.getString("job_grouping_option", JobGrouping.PRIORITY.name) ?: JobGrouping.PRIORITY.name)
-        } catch (e: Exception) {
-            JobGrouping.PRIORITY
-        }
+        JobGrouping.fromStringOrDefault(prefs.getString("job_grouping_option", JobGrouping.STATUS.name))
     )
     val isCompactView = MutableStateFlow(prefs.getBoolean("is_compact_view", false))
 
@@ -115,10 +129,11 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
             val filteredList = jobs.filter { job ->
                 val matchesStatus = when (statusFilter) {
                     "ALL" -> true
+                    "BACKLOG" -> job.status == JobStatus.BACKLOG.name
                     "IN_PROGRESS" -> job.status == JobStatus.IN_PROGRESS.name
-                    "BLOCKED" -> job.status == JobStatus.BLOCKED.name
                     "ON_HOLD" -> job.status == JobStatus.ON_HOLD.name
                     "COMPLETED" -> job.status == JobStatus.COMPLETED.name
+                    "BLOCKED" -> job.status == JobStatus.ON_HOLD.name // Legacy fallback
                     else -> true
                 }
                 val matchesQuery = if (query.isBlank()) true else {
@@ -156,6 +171,12 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
             initialValue = emptyList()
         )
 
+    fun checkAndRevertOverdueOnHoldJobs() {
+        viewModelScope.launch {
+            repository.checkAndRevertOverdueOnHoldJobs()
+        }
+    }
+
     fun selectJob(jobId: Long?) {
         selectedJobId.value = jobId
     }
@@ -186,12 +207,14 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     fun createJob(
         title: String,
         description: String,
-        status: JobStatus,
-        priority: JobPriority,
-        startDateMillis: Long,
-        targetEndDateMillis: Long?,
-        colorTag: Int,
-        companyOrTeam: String = ""
+        status: JobStatus = JobStatus.BACKLOG,
+        @Suppress("DEPRECATION") priority: JobPriority = JobPriority.MEDIUM,
+        startDateMillis: Long = System.currentTimeMillis(),
+        targetEndDateMillis: Long? = null,
+        colorTag: Int = 0,
+        holdDueDate: Long? = null,
+        companyOrTeam: String = "",
+        holdReason: String = ""
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
@@ -203,7 +226,9 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
                 priority = priority,
                 startDateMillis = startDateMillis,
                 targetEndDateMillis = targetEndDateMillis,
-                colorTag = colorTag
+                colorTag = colorTag,
+                holdDueDate = holdDueDate,
+                holdReason = holdReason
             )
         }
     }
@@ -214,9 +239,21 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun updateJobStatus(jobId: Long, status: JobStatus) {
+    fun updateJobStatus(jobId: Long, status: JobStatus, holdDueDate: Long? = null, reason: String = "") {
         viewModelScope.launch {
-            repository.updateJobStatus(jobId, status)
+            repository.updateJobStatus(jobId, status, holdDueDate, reason)
+        }
+    }
+
+    fun changeJobStatus(
+        jobId: Long,
+        fromStatus: JobStatus,
+        toStatus: JobStatus,
+        reason: String = "",
+        holdDueDate: Long? = null
+    ) {
+        viewModelScope.launch {
+            repository.changeJobStatus(jobId, fromStatus, toStatus, reason, holdDueDate)
         }
     }
 
@@ -252,15 +289,15 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
                 statusUpdate = statusUpdate
             )
 
-            // If log marked as BLOCKED, optionally update job status to BLOCKED if it's currently IN_PROGRESS
+            // If log marked as BLOCKED, update job status to ON_HOLD if it's currently IN_PROGRESS
             if (statusUpdate == "BLOCKED") {
                 val job = currentJob.value
                 if (job != null && job.status == JobStatus.IN_PROGRESS.name) {
-                    repository.updateJobStatus(jobId, JobStatus.BLOCKED)
+                    repository.updateJobStatus(jobId, JobStatus.ON_HOLD)
                 }
             } else if (statusUpdate == "RESOLVED") {
                 val job = currentJob.value
-                if (job != null && job.status == JobStatus.BLOCKED.name) {
+                if (job != null && job.status == JobStatus.ON_HOLD.name) {
                     repository.updateJobStatus(jobId, JobStatus.IN_PROGRESS)
                 }
             }

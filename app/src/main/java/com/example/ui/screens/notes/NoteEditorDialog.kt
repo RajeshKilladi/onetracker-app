@@ -130,6 +130,7 @@ fun NoteEditorDialog(
     var showJobDropdown by remember { mutableStateOf(false) }
     var showTaskDropdown by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    val enableTaskLinking = false // Dormant: Task option hidden from UI, code preserved for revival
 
     val focusRequester = remember { FocusRequester() }
 
@@ -519,21 +520,24 @@ fun NoteEditorDialog(
                         modifier = Modifier.testTag("link_job_chip")
                     )
 
-                    FilterChip(
-                        selected = linkType == "TASK",
-                        onClick = {
-                            linkType = "TASK"
-                            selectedJobId = null
-                            if (selectedTaskId == null && availableTasks.isNotEmpty()) {
-                                selectedTaskId = availableTasks.first().id
-                            }
-                        },
-                        label = { Text("Task") },
-                        leadingIcon = {
-                            Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        modifier = Modifier.testTag("link_task_chip")
-                    )
+                    // Task option is dormant in UI; code preserved for future revival
+                    if (enableTaskLinking) {
+                        FilterChip(
+                            selected = linkType == "TASK",
+                            onClick = {
+                                linkType = "TASK"
+                                selectedJobId = null
+                                if (selectedTaskId == null && availableTasks.isNotEmpty()) {
+                                    selectedTaskId = availableTasks.first().id
+                                }
+                            },
+                            label = { Text("Task") },
+                            leadingIcon = {
+                                Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            modifier = Modifier.testTag("link_task_chip")
+                        )
+                    }
                 }
 
                 // If Job Link is chosen -> show Job Selector Dropdown
@@ -632,8 +636,8 @@ fun NoteEditorDialog(
                     }
                 }
 
-                // If Task Link is chosen -> show Task Selector Dropdown
-                if (linkType == "TASK") {
+                // If Task Link is chosen -> show Task Selector Dropdown (dormant in UI; code preserved)
+                if (enableTaskLinking && linkType == "TASK") {
                     Spacer(modifier = Modifier.height(8.dp))
                     val selectedTask = availableTasks.find { it.id == selectedTaskId }
                     Box(modifier = Modifier.fillMaxWidth()) {

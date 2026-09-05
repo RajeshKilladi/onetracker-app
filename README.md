@@ -15,8 +15,8 @@ A modern, offline-first personal productivity and work-management Android applic
 **One Tracker** brings together your deliverables, daily tasks, notes, repeatable procedures, and progress logs into a unified, focused workspace:
 - **Job Tracker**: Track complex deliverables and projects, log daily progress notes, manage blockers, monitor deadlines, and sort/filter with a single compact top bar.
 - **Work Blocks**: 150-minute structured Pomodoro focus timer (5 cycles totaling 120m Focus + 30m Rest) with pre-seeded OneT template, custom templates, foreground service, Dark Candy OLED focus canvas, burn-in protection, and dynamic screen wake lock.
-- **Tasks**: Quick-capture board for action items, due dates, priority ratings, linked notes, and immediate completion tracking.
-- **Notes**: Standalone memos and context-linked notes (tied to a Job or Task) with rich Markdown formatting, pinning, and color categorization.
+- **Tasks** *(Dormant)*: Single-window task list (dormant/hidden from the navigation interface, with complete code, entities, and UI preserved for future revival).
+- **Notes**: Standalone memos and context-linked notes (tied to a Job) with rich Markdown formatting, pinning, and color categorization.
 - **Checklists**: Reusable, repeatable standard procedure checklists with batch reset capabilities and completion metrics.
 - **About Me**: Developer profile and contact card with direct links to GitHub, LinkedIn, and email.
 
@@ -81,11 +81,14 @@ A modern, offline-first personal productivity and work-management Android applic
   - Automatically credits all actual logged focus time towards *Today's Focus*, *Weekly Focus*, *Total Focus*, and streak metrics.
   - Inspect complete historical session logs with cycle breakdown and deliverable associations.
 
-### ⚡ 3. Tasks
-- **Rapid Task Entry**: Add new tasks with due dates, times, and notes in seconds.
-- **Single-Tap Completion**: Instant check-off with strikethrough styling and responsive state persistence.
-- **Filter Views**: Switch smoothly between *Active* and *Completed* tasks with revive functionality.
-- **Linked Notes Integration**: View linked notes count badge directly on task cards, and quickly add or review linked notes inside the task editor dialog.
+### ⚡ 3. Tasks *(Dormant)*
+- **Interface Status**: Dormant and hidden from the drawer navigation and linking interfaces, keeping the workspace centered purely on Deliverables, Focus Blocks, Notes, and Checklists.
+- **Code Preservation**: 100% of underlying models, Room entities (`TaskEntity`), DAOs, `TaskRepository`, `TasksViewModel`, and `TasksScreen` are preserved intact in the repository for immediate revival whenever needed.
+- **Feature Capabilities (Preserved)**:
+  - Rapid task entry with due dates, times, and priority ratings.
+  - Single-tap completion with strikethrough styling and state persistence.
+  - Active and Completed filter views with revive functionality.
+  - Linked notes integration.
 
 ### 📝 4. Notes
 - **Flexible Scope**:
