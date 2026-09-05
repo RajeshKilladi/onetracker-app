@@ -45,6 +45,14 @@ A modern, offline-first personal productivity and work-management Android applic
     - **Completed** (Green, max 999, clickable to filter)
   - **1-Second Long-Press Gesture**: Long-pressing (1+ second) on any status count expands the full labeled metrics overview card with overflow indicators.
   - **Single-Tap Toggle**: Tap any status count to filter by that status; tap again to toggle off and return to the normal list.
+- **Automated Status Transition & Audit Logging**:
+  - **Inception Logging**: Creating any job automatically inserts an initial log entry (*"Issue has been created"*). If created directly in *On Hold* status, an additional log entry records the hold reason and pending-until date.
+  - **Hold Reason & Date Capture**: Moving a job to **On Hold** (via the status dropdown, detail screen actions, or edit modal) prompts for a required **Hold Reason** and an optional **Pending Until (Hold Due Date)** calendar picker.
+  - **Strict Transition Logging Matrix**:
+    - **Backlog → In Progress**: Automatically creates **1 log entry** recording the status transition (*"Status changed from Backlog to In Progress"*).
+    - **All Other Transitions** (Backlog to On Hold, Backlog to Completed, In Progress to On Hold, In Progress to Completed, On Hold to In Progress, Completed reopens, etc.): Automatically creates **TWO (2) log entries**:
+      1. *Log Entry 1*: Captures the reason for moving to the new status (along with the hold due date if placing on hold).
+      2. *Log Entry 2*: Captures the explicit status change details (*"Status changed from [Old] to [New]"*).
 - **Deliverable Detail & Progress Logs**: Add dated daily progress entries, track blockers and impediments, record next steps, and inspect complete work history.
 - **Dedicated Notes Tab**: Directly view, search, add, edit, pin, and manage notes linked specifically to a job.
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
@@ -149,7 +157,7 @@ OneTracker/
 │   │   │   │   ├── ui/
 │   │   │   │   │   ├── navigation/                 # Navigation drawer items (Job Tracker, Work Blocks, Tasks, Notes, Checklists, About Me)
 │   │   │   │   │   ├── screens/
-│   │   │   │   │   │   ├── jobtracker/             # Job Tracker & Job Detail screens (Timeline, Calendar, Blockers, Notes)
+│   │   │   │   │   │   ├── jobtracker/             # Job Tracker, Job Detail & Status Transitions (Timeline, Calendar, Blockers, Notes)
 │   │   │   │   │   │   ├── workblocks/             # Work Blocks hub, Active Focus screen, Template editor, History & metrics
 │   │   │   │   │   │   ├── tasks/                  # Tasks screen with linked note badges & editor dialog
 │   │   │   │   │   │   ├── notes/                  # Notes screen, note cards, markdown formatter & editor dialog
