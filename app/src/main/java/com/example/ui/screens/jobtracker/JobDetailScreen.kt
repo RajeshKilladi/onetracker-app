@@ -1372,7 +1372,7 @@ fun LogFormDialog(
     val focusManager = LocalFocusManager.current
     var dateMillis by remember { mutableLongStateOf(log?.dateMillis ?: initialDateMillis) }
     var summary by remember { mutableStateOf(log?.summary ?: "") }
-    var blockers by remember { mutableStateOf(log?.blockers ?: "") }
+    val blockers = remember { log?.blockers ?: "" }
     var nextSteps by remember { mutableStateOf(log?.nextSteps ?: "") }
     var statusUpdate by remember { mutableStateOf(log?.statusUpdate ?: "ON_TRACK") }
 
@@ -1381,10 +1381,9 @@ fun LogFormDialog(
     val dateFormat = remember { SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()) }
 
     val hasUnsavedChanges = if (log == null) {
-        summary.isNotBlank() || blockers.isNotBlank() || nextSteps.isNotBlank() || statusUpdate != "ON_TRACK"
+        summary.isNotBlank() || nextSteps.isNotBlank() || statusUpdate != "ON_TRACK"
     } else {
         summary != log.summary ||
-        blockers != log.blockers ||
         nextSteps != log.nextSteps ||
         statusUpdate != log.statusUpdate ||
         dateMillis != log.dateMillis
@@ -1527,19 +1526,6 @@ fun LogFormDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("log_summary_input"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                // Blockers & Obstacles (Optional)
-                OutlinedTextField(
-                    value = blockers,
-                    onValueChange = { blockers = it },
-                    label = { Text("Blockers & Obstacles (Optional)") },
-                    placeholder = { Text("Describe any impediments or dependencies...") },
-                    maxLines = 3,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("log_blockers_input"),
                     shape = RoundedCornerShape(12.dp)
                 )
 

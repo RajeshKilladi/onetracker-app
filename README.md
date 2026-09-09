@@ -29,8 +29,12 @@ A modern, offline-first personal productivity and work-management Android applic
   - **Search**: Instant full-text search across job titles, teams, and descriptions. Expands to a dedicated search bar on tap with one-click clear.
   - **Sort**: 4-way dropdown sort by *Deadline date*, *Last updated date*, *Creation date*, or *None*.
   - **Grouping**: Group jobs with dedicated headers, counters, and color indicators:
-    - **Priority Grouping (Default)**: Automatically partitions jobs into *High Priority*, *Medium Priority*, and *Low Priority* sections with colored header badges.
-    - **Status Grouping**: Groups jobs by workflow status (*In Progress*, *Blocked*, *Completed*, *On Hold*).
+    - **Status Grouping**: Groups jobs in a prioritized workflow order:
+      1. **In Progress** (Expanded by default)
+      2. **On Hold** (Expanded by default)
+      3. **Backlog** (Collapsed by default)
+      4. **Completed** (Collapsed by default)
+      - **Collapsible Headers**: Each status banner features an interactive expand/collapse toggle button (and clickable header banner) to quickly show or hide job items.
     - **None**: Ungrouped standard list view.
     - Grouping choices are persisted across app sessions via `SharedPreferences`.
   - **Smart Default Filter**: Job Tracker defaults to **In Progress** jobs upon opening to keep the focus purely on active deliverables while hiding completed/archived jobs until explicitly requested.
@@ -53,7 +57,7 @@ A modern, offline-first personal productivity and work-management Android applic
     - **All Other Transitions** (Backlog to On Hold, Backlog to Completed, In Progress to On Hold, In Progress to Completed, On Hold to In Progress, Completed reopens, etc.): Automatically creates **TWO (2) log entries**:
       1. *Log Entry 1*: Captures the reason for moving to the new status (along with the hold due date if placing on hold).
       2. *Log Entry 2*: Captures the explicit status change details (*"Status changed from [Old] to [New]"*).
-- **Deliverable Detail & Progress Logs**: Add dated daily progress entries, track blockers and impediments, record next steps, and inspect complete work history.
+- **Deliverable Detail & Progress Logs**: Add dated daily progress entries (recording what was done and next steps), view blocker indicators, and inspect complete work history.
 - **Dedicated Notes Tab**: Directly view, search, add, edit, pin, and manage notes linked specifically to a job.
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
 - **Color Accent Tags**: Color-code individual jobs for quick visual recognition.

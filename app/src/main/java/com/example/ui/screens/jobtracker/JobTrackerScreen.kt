@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Layers
@@ -241,6 +243,25 @@ fun JobTrackerScreen(
     var statusTransitionRequest by remember { mutableStateOf<StatusTransitionRequest?>(null) }
     var isStatusExpanded by remember { mutableStateOf(false) }
 
+    // Status groups expanded state: In Progress and On Hold expanded by default; Backlog and Completed collapsed by default
+    var expandedStatuses by remember {
+        mutableStateOf(
+            setOf(
+                JobStatus.IN_PROGRESS.name,
+                JobStatus.ON_HOLD.name
+            )
+        )
+    }
+
+    LaunchedEffect(groupingOption) {
+        if (groupingOption == JobGrouping.STATUS) {
+            expandedStatuses = setOf(
+                JobStatus.IN_PROGRESS.name,
+                JobStatus.ON_HOLD.name
+            )
+        }
+    }
+
     // Counts for stats header (Backlog, In Progress, On Hold, Completed, Total)
     val totalCount = allJobs.size
     val backlogCount = allJobs.count { it.status == JobStatus.BACKLOG.name }
@@ -405,127 +426,86 @@ fun JobTrackerScreen(
                         }
 
                         JobGrouping.STATUS -> {
-                            val backlogJobs = jobsWithStats.filter { it.job.status == JobStatus.BACKLOG.name }
                             val inProgressJobs = jobsWithStats.filter { it.job.status == JobStatus.IN_PROGRESS.name }
                             val onHoldJobs = jobsWithStats.filter { it.job.status == JobStatus.ON_HOLD.name || it.job.status == "BLOCKED" }
+                            val backlogJobs = jobsWithStats.filter { it.job.status == JobStatus.BACKLOG.name }
                             val completedJobs = jobsWithStats.filter { it.job.status == JobStatus.COMPLETED.name }
 
-                            if (backlogJobs.isNotEmpty()) {
-                                item(key = "header_status_backlog") {
-                                    JobGroupSectionHeader(
-                                        title = "Backlog",
-                                        count = backlogJobs.size,
-                                        color = StatusColorBacklog,
-                                        icon = Icons.Default.Inbox
-                                    )
-                                }
-                                items(backlogJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
+                            val statusGroupConfigs = listOf(
+                                StatusGroupConfig(
+                                    statusKey = JobStatus.IN_PROGRESS.name,
+                                    title = "In Progress",
+                                    jobs = inProgressJobs,
+                                    color = StatusColorInProgress,
+                                    icon = Icons.Default.HourglassTop,
+                                    headerItemKey = "header_status_in_progress"
+                                ),
+                                StatusGroupConfig(
+                                    statusKey = JobStatus.ON_HOLD.name,
+                                    title = "On Hold",
+                                    jobs = onHoldJobs,
+                                    color = StatusColorOnHold,
+                                    icon = Icons.Default.PauseCircle,
+                                    headerItemKey = "header_status_on_hold"
+                                ),
+                                StatusGroupConfig(
+                                    statusKey = JobStatus.BACKLOG.name,
+                                    title = "Backlog",
+                                    jobs = backlogJobs,
+                                    color = StatusColorBacklog,
+                                    icon = Icons.Default.Inbox,
+                                    headerItemKey = "header_status_backlog"
+                                ),
+                                StatusGroupConfig(
+                                    statusKey = JobStatus.COMPLETED.name,
+                                    title = "Completed",
+                                    jobs = completedJobs,
+                                    color = StatusColorCompleted,
+                                    icon = Icons.Default.CheckCircle,
+                                    headerItemKey = "header_status_completed"
+                                )
+                            )
+
+                            statusGroupConfigs.forEach { group ->
+                                if (group.jobs.isNotEmpty()) {
+                                    val isGroupExpanded = expandedStatuses.contains(group.statusKey)
+                                    item(key = group.headerItemKey) {
+                                        JobGroupSectionHeader(
+                                            title = group.title,
+                                            count = group.jobs.size,
+                                            color = group.color,
+                                            icon = group.icon,
+                                            isCollapsible = true,
+                                            isExpanded = isGroupExpanded,
+                                            onToggleExpand = {
+                                                expandedStatuses = if (expandedStatuses.contains(group.statusKey)) {
+                                                    expandedStatuses - group.statusKey
+                                                } else {
+                                                    expandedStatuses + group.statusKey
+                                                }
+                                            }
                                         )
                                     }
-                                }
-                            }
-
-                            if (inProgressJobs.isNotEmpty()) {
-                                item(key = "header_status_in_progress") {
-                                    JobGroupSectionHeader(
-                                        title = "In Progress",
-                                        count = inProgressJobs.size,
-                                        color = StatusColorInProgress,
-                                        icon = Icons.Default.HourglassTop
-                                    )
-                                }
-                                items(inProgressJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (onHoldJobs.isNotEmpty()) {
-                                item(key = "header_status_on_hold") {
-                                    JobGroupSectionHeader(
-                                        title = "On Hold",
-                                        count = onHoldJobs.size,
-                                        color = StatusColorOnHold,
-                                        icon = Icons.Default.PauseCircle
-                                    )
-                                }
-                                items(onHoldJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (completedJobs.isNotEmpty()) {
-                                item(key = "header_status_completed") {
-                                    JobGroupSectionHeader(
-                                        title = "Completed",
-                                        count = completedJobs.size,
-                                        color = StatusColorCompleted,
-                                        icon = Icons.Default.CheckCircle
-                                    )
-                                }
-                                items(completedJobs, key = { it.job.id }) { item ->
-                                    if (isCompactView) {
-                                        CompactJobItemRow(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
-                                    } else {
-                                        JobItemCard(
-                                            jobWithStats = item,
-                                            onClick = { onSelectJob(item.job.id) },
-                                            onEdit = { editingJob = item.job },
-                                            onDelete = { deletingJobId = item.job.id },
-                                            onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
-                                        )
+                                    if (isGroupExpanded) {
+                                        items(group.jobs, key = { it.job.id }) { item ->
+                                            if (isCompactView) {
+                                                CompactJobItemRow(
+                                                    jobWithStats = item,
+                                                    onClick = { onSelectJob(item.job.id) },
+                                                    onEdit = { editingJob = item.job },
+                                                    onDelete = { deletingJobId = item.job.id },
+                                                    onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
+                                                )
+                                            } else {
+                                                JobItemCard(
+                                                    jobWithStats = item,
+                                                    onClick = { onSelectJob(item.job.id) },
+                                                    onEdit = { editingJob = item.job },
+                                                    onDelete = { deletingJobId = item.job.id },
+                                                    onStatusChange = { newStatus -> handleStatusChange(item.job, newStatus) }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1438,15 +1418,27 @@ private fun ActiveFilterIndicatorRow(
     }
 }
 
+private data class StatusGroupConfig(
+    val statusKey: String,
+    val title: String,
+    val jobs: List<JobWithStats>,
+    val color: Color,
+    val icon: ImageVector,
+    val headerItemKey: String
+)
+
 /**
- * Group section header for Priority or Status groupings
+ * Group section header for Status groupings with collapsible support
  */
 @Composable
 private fun JobGroupSectionHeader(
     title: String,
     count: Int,
     color: Color,
-    icon: ImageVector
+    icon: ImageVector,
+    isCollapsible: Boolean = false,
+    isExpanded: Boolean = true,
+    onToggleExpand: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1456,6 +1448,11 @@ private fun JobGroupSectionHeader(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .testTag("group_header_${title.lowercase().replace(' ', '_')}")
+            .then(
+                if (onToggleExpand != null) {
+                    Modifier.clickable(onClick = onToggleExpand)
+                } else Modifier
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1497,6 +1494,22 @@ private fun JobGroupSectionHeader(
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     fontSize = 11.sp
                 )
+            }
+            if (isCollapsible && onToggleExpand != null) {
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                    onClick = onToggleExpand,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("group_header_toggle_${title.lowercase().replace(' ', '_')}")
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+                        tint = color,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
