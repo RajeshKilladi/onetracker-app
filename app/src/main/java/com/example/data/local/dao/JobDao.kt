@@ -12,8 +12,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface JobDao {
 
-    @Query("SELECT * FROM jobs ORDER BY CASE WHEN rank = 0 THEN 999999 ELSE rank END ASC, createdAtMillis DESC")
+    @Query("SELECT * FROM jobs ORDER BY CASE WHEN rank = 0 THEN 999999 ELSE rank END ASC, createdAtMillis DESC, id ASC")
     fun getAllJobs(): Flow<List<JobEntity>>
+
+    @Query("SELECT * FROM jobs ORDER BY CASE WHEN rank = 0 THEN 999999 ELSE rank END ASC, createdAtMillis DESC, id ASC")
+    suspend fun getAllJobsList(): List<JobEntity>
 
     @Query("SELECT * FROM jobs WHERE id = :id")
     fun getJobById(id: Long): Flow<JobEntity?>
@@ -41,6 +44,18 @@ interface JobDao {
 
     @Query("SELECT * FROM jobs WHERE status = :status")
     suspend fun getJobsByStatus(status: String): List<JobEntity>
+
+    @Query("UPDATE jobs SET reminderTimeMillis = :reminderTimeMillis, reminderReason = :reminderReason, isReminderFired = 0 WHERE id = :id")
+    suspend fun updateJobReminder(id: Long, reminderTimeMillis: Long?, reminderReason: String?)
+
+    @Query("UPDATE jobs SET isReminderFired = 1 WHERE id = :id")
+    suspend fun markReminderFired(id: Long)
+
+    @Query("UPDATE jobs SET reminderTimeMillis = NULL, reminderReason = NULL, isReminderFired = 0 WHERE id = :id")
+    suspend fun clearJobReminder(id: Long)
+
+    @Query("SELECT * FROM jobs WHERE reminderTimeMillis IS NOT NULL AND reminderTimeMillis > :nowMillis")
+    suspend fun getUpcomingAlarmJobs(nowMillis: Long): List<JobEntity>
 
     @Query("DELETE FROM jobs WHERE id = :id")
     suspend fun deleteJobById(id: Long)

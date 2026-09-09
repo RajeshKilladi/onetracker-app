@@ -28,6 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AlarmAdd
+import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -123,6 +126,8 @@ fun JobDetailScreen(
     onUpdateNote: (NoteEntity) -> Unit = {},
     onDeleteNote: (Long) -> Unit = {},
     onTogglePinNote: (Long, Boolean) -> Unit = { _, _ -> },
+    onSetReminder: (reminderTimeMillis: Long, reason: String) -> Unit = { _, _ -> },
+    onClearReminder: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(JobViewTab.TIMELINE) }
@@ -131,6 +136,7 @@ fun JobDetailScreen(
     var deletingLogId by remember { mutableStateOf<Long?>(null) }
     var showEditJobDialog by remember { mutableStateOf(false) }
     var showDeleteJobConfirm by remember { mutableStateOf(false) }
+    var showSetAlarmDialog by remember { mutableStateOf(false) }
     var statusTransitionRequest by remember { mutableStateOf<StatusTransitionRequest?>(null) }
     var showMenu by remember { mutableStateOf(false) }
 
@@ -203,6 +209,17 @@ fun JobDetailScreen(
                     },
                     actions = {
                         IconButton(
+                            onClick = { showSetAlarmDialog = true },
+                            modifier = Modifier.testTag("job_detail_alarm_button")
+                        ) {
+                            Icon(
+                                imageVector = if (job.reminderTimeMillis != null) Icons.Default.Alarm else Icons.Default.AlarmAdd,
+                                contentDescription = "Job Alarm / Reminder",
+                                tint = if (job.reminderTimeMillis != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        IconButton(
                             onClick = { showEditJobDialog = true },
                             modifier = Modifier.testTag("edit_job_button")
                         ) {
@@ -225,6 +242,25 @@ fun JobDetailScreen(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (job.reminderTimeMillis != null) "Edit Alarm / Reminder" else "Set Alarm / Reminder") },
+                                    leadingIcon = { Icon(Icons.Default.Alarm, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                    onClick = {
+                                        showMenu = false
+                                        showSetAlarmDialog = true
+                                    }
+                                )
+                                if (job.reminderTimeMillis != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Clear Alarm", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(Icons.Default.AlarmOff, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            showMenu = false
+                                            onClearReminder()
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("Set Backlog") },
                                     leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
@@ -409,6 +445,66 @@ fun JobDetailScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    // Alarm status banner (Requirement 4)
+                    if (job.reminderTimeMillis != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val isPast = System.currentTimeMillis() > job.reminderTimeMillis
+                        val alarmTimeFormat = remember { SimpleDateFormat("EEEE, MMM d, yyyy 'at' h:mm a", Locale.getDefault()) }
+                        val formattedAlarm = alarmTimeFormat.format(Date(job.reminderTimeMillis))
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isPast) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isPast) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showSetAlarmDialog = true }
+                                .testTag("job_detail_alarm_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Alarm,
+                                    contentDescription = "Alarm / Reminder",
+                                    tint = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isPast) "Alarm: $formattedAlarm (Rung)" else "Alarm: $formattedAlarm",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    if (!job.reminderReason.isNullOrBlank()) {
+                                        Text(
+                                            text = "Reason: ${job.reminderReason}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showSetAlarmDialog = true },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Alarm",
+                                        tint = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -898,6 +994,22 @@ fun JobDetailScreen(
                 OutlinedButton(onClick = { noteToDelete = null }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    // Set Job Alarm / Reminder Dialog
+    if (showSetAlarmDialog) {
+        SetJobAlarmDialog(
+            job = job,
+            onDismiss = { showSetAlarmDialog = false },
+            onSetAlarm = { reminderTimeMillis, reason ->
+                onSetReminder(reminderTimeMillis, reason)
+                showSetAlarmDialog = false
+            },
+            onClearAlarm = {
+                onClearReminder()
+                showSetAlarmDialog = false
             }
         )
     }

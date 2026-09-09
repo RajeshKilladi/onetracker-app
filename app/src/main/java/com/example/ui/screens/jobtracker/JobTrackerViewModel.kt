@@ -3,6 +3,7 @@ package com.example.ui.screens.jobtracker
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.alarm.JobAlarmScheduler
 import com.example.data.local.AppDatabase
 import com.example.data.local.model.JobEntity
 import com.example.data.local.model.JobLogEntity
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +81,9 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
         val db = AppDatabase.getInstance(application)
         repository = JobRepository(db.jobDao())
         checkAndRevertOverdueOnHoldJobs()
+        viewModelScope.launch {
+            repository.ensureRanksInitialized()
+        }
     }
 
     val allJobs: StateFlow<List<JobEntity>> =
@@ -166,8 +171,10 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
                 val rankB = if (b.job.rank > 0) b.job.rank else Int.MAX_VALUE
                 if (rankA != rankB) {
                     rankA.compareTo(rankB)
-                } else {
+                } else if (a.job.createdAtMillis != b.job.createdAtMillis) {
                     b.job.createdAtMillis.compareTo(a.job.createdAtMillis)
+                } else {
+                    a.job.id.compareTo(b.job.id)
                 }
             }
 
@@ -374,6 +381,27 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
             }
 
             repository.reorderJobs(ids)
+        }
+    }
+
+    fun setJobReminder(jobId: Long, reminderTimeMillis: Long, reason: String) {
+        viewModelScope.launch {
+            val job = repository.getJobById(jobId).firstOrNull() ?: return@launch
+            JobAlarmScheduler.scheduleAlarm(
+                context = getApplication(),
+                jobId = jobId,
+                jobTitle = job.title,
+                reminderTimeMillis = reminderTimeMillis,
+                reason = reason
+            )
+            repository.setJobReminder(jobId, reminderTimeMillis, reason)
+        }
+    }
+
+    fun clearJobReminder(jobId: Long) {
+        viewModelScope.launch {
+            JobAlarmScheduler.cancelAlarm(getApplication(), jobId)
+            repository.clearJobReminder(jobId)
         }
     }
 }

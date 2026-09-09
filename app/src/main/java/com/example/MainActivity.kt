@@ -1,5 +1,8 @@
 package com.example
 
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -50,11 +53,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.alarm.JobAlarmPlayer
+import com.example.alarm.JobAlarmReceiver
 import com.example.ui.navigation.NavDrawerItem
 import com.example.ui.screens.about.AboutScreen
 import com.example.ui.screens.checklists.ChecklistDetailScreen
@@ -63,6 +69,7 @@ import com.example.ui.screens.checklists.ChecklistsViewModel
 import com.example.ui.screens.jobtracker.JobDetailScreen
 import com.example.ui.screens.jobtracker.JobTrackerScreen
 import com.example.ui.screens.jobtracker.JobTrackerViewModel
+import com.example.ui.screens.jobtracker.RingingAlarmDialog
 import com.example.ui.screens.notes.NotesScreen
 import com.example.ui.screens.notes.NotesViewModel
 import com.example.ui.screens.tasks.TasksScreen
@@ -89,6 +96,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleAlarmIntent(intent)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
@@ -102,6 +110,18 @@ class MainActivity : ComponentActivity() {
                     workBlockTemplateViewModel = workBlockTemplateViewModel
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleAlarmIntent(intent)
+    }
+
+    private fun handleAlarmIntent(intent: Intent) {
+        val jobId = intent.getLongExtra(JobAlarmReceiver.EXTRA_JOB_ID, -1L)
+        if (jobId != -1L) {
+            jobTrackerViewModel.selectJob(jobId)
         }
     }
 }
@@ -152,6 +172,8 @@ fun OneTrackerApp(
     val workBlockHistoryUiState by workBlockHistoryViewModel.uiState.collectAsStateWithLifecycle()
     val activeWorkBlockUiState by activeWorkBlockViewModel.uiState.collectAsStateWithLifecycle()
     val workBlockTemplates by workBlockTemplateViewModel.allTemplates.collectAsStateWithLifecycle()
+    val ringingAlarm by JobAlarmPlayer.activeAlarm.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var isViewingCustomTemplateEditor by remember { mutableStateOf(false) }
     var showStartWorkBlockSheet by remember { mutableStateOf(false) }
@@ -395,7 +417,13 @@ fun OneTrackerApp(
                 },
                 onUpdateNote = { notesViewModel.updateNote(it) },
                 onDeleteNote = { notesViewModel.deleteNote(it) },
-                onTogglePinNote = { id, pin -> notesViewModel.togglePin(id, pin) }
+                onTogglePinNote = { id, pin -> notesViewModel.togglePin(id, pin) },
+                onSetReminder = { reminderTimeMillis, reason ->
+                    jobTrackerViewModel.setJobReminder(currentJob!!.id, reminderTimeMillis, reason)
+                },
+                onClearReminder = {
+                    jobTrackerViewModel.clearJobReminder(currentJob!!.id)
+                }
             )
         }
         // If viewing Checklist Detail, render detail screen with its dedicated top bar
@@ -521,6 +549,12 @@ fun OneTrackerApp(
                                 onDeleteJob = { jobTrackerViewModel.deleteJob(it) },
                                 onMoveJob = { jobId, direction, groupJobs ->
                                     jobTrackerViewModel.moveJobInGroup(jobId, direction, groupJobs)
+                                },
+                                onSetReminder = { jobId, timeMillis, reason ->
+                                    jobTrackerViewModel.setJobReminder(jobId, timeMillis, reason)
+                                },
+                                onClearReminder = { jobId ->
+                                    jobTrackerViewModel.clearJobReminder(jobId)
                                 }
                             )
                         }
@@ -627,6 +661,25 @@ fun OneTrackerApp(
             onOpenCustomTemplateEditor = {
                 showStartWorkBlockSheet = false
                 isViewingCustomTemplateEditor = true
+            }
+        )
+    }
+
+    // Active Audible Alarm Dialog (Phone-style alarm prompt)
+    ringingAlarm?.let { alarm ->
+        RingingAlarmDialog(
+            alarmData = alarm,
+            onDismissAlarm = {
+                JobAlarmPlayer.stopRinging(context)
+                val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                notificationManager.cancel(alarm.jobId.toInt())
+            },
+            onViewJob = { targetJobId ->
+                JobAlarmPlayer.stopRinging(context)
+                val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                notificationManager.cancel(alarm.jobId.toInt())
+                currentNavScreen = NavDrawerItem.JOB_TRACKER
+                jobTrackerViewModel.selectJob(targetJobId)
             }
         )
     }

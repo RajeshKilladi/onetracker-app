@@ -53,7 +53,10 @@ data class JobEntity(
     val colorTag: Int = 0,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val holdDueDate: Long? = null,
-    val rank: Int = 0
+    val rank: Int = 0,
+    val reminderTimeMillis: Long? = null,
+    val reminderReason: String? = null,
+    val isReminderFired: Boolean = false
 )
 
 @Entity(

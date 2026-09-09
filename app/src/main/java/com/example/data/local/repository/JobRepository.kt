@@ -208,6 +208,80 @@ class JobRepository(private val jobDao: JobDao) {
         }
     }
 
+    suspend fun ensureRanksInitialized() {
+        val allJobs = jobDao.getAllJobsList()
+        val groupedByStatus = allJobs.groupBy { it.status }
+        groupedByStatus.forEach { (_, statusJobs) ->
+            val hasUnranked = statusJobs.any { it.rank <= 0 }
+            val ranks = statusJobs.map { it.rank }
+            val hasDuplicates = ranks.distinct().size < ranks.size
+            if (hasUnranked || hasDuplicates) {
+                val sorted = statusJobs.sortedWith(
+                    compareBy<com.example.data.local.model.JobEntity> { if (it.rank > 0) it.rank else Int.MAX_VALUE }
+                        .thenByDescending { it.createdAtMillis }
+                        .thenBy { it.id }
+                )
+                sorted.forEachIndexed { index, job ->
+                    val expectedRank = index + 1
+                    if (job.rank != expectedRank) {
+                        jobDao.updateJobRank(job.id, expectedRank)
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun setJobReminder(
+        jobId: Long,
+        reminderTimeMillis: Long,
+        reason: String
+    ) {
+        jobDao.updateJobReminder(jobId, reminderTimeMillis, reason.trim())
+        val dateFormat = java.text.SimpleDateFormat("MMM d, yyyy 'at' h:mm a", java.util.Locale.getDefault())
+        val formattedDate = dateFormat.format(java.util.Date(reminderTimeMillis))
+        val now = System.currentTimeMillis()
+        val todayDateString = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date(now))
+
+        val reasonText = reason.trim()
+        val summaryText = "⏰ Reminder & alarm scheduled for $formattedDate"
+        val nextStepsText = if (reasonText.isNotBlank()) "Alarm Reason: $reasonText" else "Scheduled alarm reminder"
+
+        addLog(
+            jobId = jobId,
+            dateMillis = now,
+            dateString = todayDateString,
+            summary = summaryText,
+            blockers = "",
+            nextSteps = nextStepsText,
+            statusUpdate = "ON_TRACK"
+        )
+    }
+
+    suspend fun clearJobReminder(jobId: Long, recordLog: Boolean = true) {
+        jobDao.clearJobReminder(jobId)
+        if (recordLog) {
+            val now = System.currentTimeMillis()
+            val todayDateString = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date(now))
+            addLog(
+                jobId = jobId,
+                dateMillis = now,
+                dateString = todayDateString,
+                summary = "⏰ Reminder & alarm cleared/removed",
+                blockers = "",
+                nextSteps = "",
+                statusUpdate = "ON_TRACK"
+            )
+        }
+    }
+
+    suspend fun markReminderFired(jobId: Long) {
+        jobDao.markReminderFired(jobId)
+    }
+
+    suspend fun getUpcomingAlarmJobs(): List<JobEntity> {
+        return jobDao.getUpcomingAlarmJobs(System.currentTimeMillis())
+    }
+
     suspend fun addLog(
         jobId: Long,
         dateMillis: Long,

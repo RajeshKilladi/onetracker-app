@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
         TemplateCycle::class,
         WorkBlockSession::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -189,6 +189,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Room Database Migration from version 6 to 7.
+         * Adds `reminderTimeMillis`, `reminderReason`, and `isReminderFired` columns to `jobs` table
+         * to support alarm and reminder scheduling with reason log entries.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `reminderTimeMillis` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `reminderReason` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `isReminderFired` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -196,7 +209,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "one_tracker.db"
                 )
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -309,7 +322,8 @@ abstract class AppDatabase : RoomDatabase() {
                     priority = JobPriority.HIGH.name,
                     startDateMillis = System.currentTimeMillis() - 86400000L * 5,
                     targetEndDateMillis = System.currentTimeMillis() + 86400000L * 15,
-                    colorTag = 0
+                    colorTag = 0,
+                    rank = 1
                 )
             )
             jobDao.insertLog(
@@ -355,7 +369,8 @@ abstract class AppDatabase : RoomDatabase() {
                     priority = JobPriority.MEDIUM.name,
                     startDateMillis = System.currentTimeMillis() - 86400000L * 8,
                     targetEndDateMillis = System.currentTimeMillis() + 86400000L * 10,
-                    colorTag = 1
+                    colorTag = 1,
+                    rank = 2
                 )
             )
             jobDao.insertLog(
@@ -380,7 +395,8 @@ abstract class AppDatabase : RoomDatabase() {
                     startDateMillis = System.currentTimeMillis() - 86400000L * 14,
                     targetEndDateMillis = System.currentTimeMillis() - 86400000L * 1,
                     completedDateMillis = System.currentTimeMillis() - 86400000L * 1,
-                    colorTag = 2
+                    colorTag = 2,
+                    rank = 1
                 )
             )
             jobDao.insertLog(
@@ -404,7 +420,8 @@ abstract class AppDatabase : RoomDatabase() {
                     priority = JobPriority.MEDIUM.name,
                     startDateMillis = System.currentTimeMillis(),
                     targetEndDateMillis = System.currentTimeMillis() + 86400000L * 30,
-                    colorTag = 3
+                    colorTag = 3,
+                    rank = 1
                 )
             )
 

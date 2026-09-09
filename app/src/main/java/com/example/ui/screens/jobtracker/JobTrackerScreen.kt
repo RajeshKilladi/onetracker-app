@@ -32,6 +32,9 @@ import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AlarmAdd
+import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -220,12 +223,15 @@ fun JobTrackerScreen(
     onChangeJobStatus: (Long, JobStatus, JobStatus, String, Long?) -> Unit = { _, _, _, _, _ -> },
     onDeleteJob: (Long) -> Unit,
     onMoveJob: (Long, JobMoveDirection, List<JobWithStats>) -> Unit = { _, _, _ -> },
+    onSetReminder: (jobId: Long, reminderTimeMillis: Long, reason: String) -> Unit = { _, _, _ -> },
+    onClearReminder: (jobId: Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingJob by remember { mutableStateOf<JobEntity?>(null) }
     var deletingJobId by remember { mutableStateOf<Long?>(null) }
+    var alarmJob by remember { mutableStateOf<JobEntity?>(null) }
     var statusTransitionRequest by remember { mutableStateOf<StatusTransitionRequest?>(null) }
     var isStatusExpanded by remember { mutableStateOf(false) }
 
@@ -403,6 +409,8 @@ fun JobTrackerScreen(
                                         onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, jobsWithStats) },
                                         onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, jobsWithStats) },
                                         onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, jobsWithStats) },
+                                        onSetAlarm = { alarmJob = item.job },
+                                        onClearAlarm = { onClearReminder(item.job.id) },
                                         onClick = { onSelectJob(item.job.id) },
                                         onEdit = { editingJob = item.job },
                                         onDelete = { deletingJobId = item.job.id },
@@ -418,6 +426,8 @@ fun JobTrackerScreen(
                                         onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, jobsWithStats) },
                                         onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, jobsWithStats) },
                                         onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, jobsWithStats) },
+                                        onSetAlarm = { alarmJob = item.job },
+                                        onClearAlarm = { onClearReminder(item.job.id) },
                                         onClick = { onSelectJob(item.job.id) },
                                         onEdit = { editingJob = item.job },
                                         onDelete = { deletingJobId = item.job.id },
@@ -502,6 +512,8 @@ fun JobTrackerScreen(
                                                     onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, group.jobs) },
                                                     onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, group.jobs) },
                                                     onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, group.jobs) },
+                                                    onSetAlarm = { alarmJob = item.job },
+                                                    onClearAlarm = { onClearReminder(item.job.id) },
                                                     onClick = { onSelectJob(item.job.id) },
                                                     onEdit = { editingJob = item.job },
                                                     onDelete = { deletingJobId = item.job.id },
@@ -517,6 +529,8 @@ fun JobTrackerScreen(
                                                     onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, group.jobs) },
                                                     onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, group.jobs) },
                                                     onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, group.jobs) },
+                                                    onSetAlarm = { alarmJob = item.job },
+                                                    onClearAlarm = { onClearReminder(item.job.id) },
                                                     onClick = { onSelectJob(item.job.id) },
                                                     onEdit = { editingJob = item.job },
                                                     onDelete = { deletingJobId = item.job.id },
@@ -652,6 +666,22 @@ fun JobTrackerScreen(
                 OutlinedButton(onClick = { deletingJobId = null }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    // Set Job Alarm / Reminder Dialog
+    if (alarmJob != null) {
+        SetJobAlarmDialog(
+            job = alarmJob!!,
+            onDismiss = { alarmJob = null },
+            onSetAlarm = { reminderTimeMillis, reason ->
+                onSetReminder(alarmJob!!.id, reminderTimeMillis, reason)
+                alarmJob = null
+            },
+            onClearAlarm = {
+                onClearReminder(alarmJob!!.id)
+                alarmJob = null
             }
         )
     }
@@ -1572,6 +1602,8 @@ private fun JobItemCard(
     onMoveDown: () -> Unit = {},
     onMoveToTop: () -> Unit = {},
     onMoveToBottom: () -> Unit = {},
+    onSetAlarm: () -> Unit = {},
+    onClearAlarm: () -> Unit = {},
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -1625,22 +1657,6 @@ private fun JobItemCard(
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
-
-                // Rank Badge within group (e.g., #1, #2, #3...)
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = statusColor.copy(alpha = 0.14f),
-                    modifier = Modifier.padding(end = 8.dp)
-                ) {
-                    Text(
-                        text = "#$rankInGroup",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        fontSize = 11.sp
-                    )
-                }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1753,6 +1769,25 @@ private fun JobItemCard(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text(if (job.reminderTimeMillis != null) "Edit Alarm / Reminder" else "Set Alarm / Reminder") },
+                            leadingIcon = { Icon(Icons.Default.Alarm, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            onClick = {
+                                showMenu = false
+                                onSetAlarm()
+                            }
+                        )
+                        if (job.reminderTimeMillis != null) {
+                            DropdownMenuItem(
+                                text = { Text("Clear Alarm", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Default.AlarmOff, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    showMenu = false
+                                    onClearAlarm()
+                                }
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
                             text = { Text("Mark Backlog") },
                             leadingIcon = { Icon(Icons.Default.Inbox, contentDescription = null) },
                             onClick = {
@@ -1845,6 +1880,68 @@ private fun JobItemCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
+                    }
+                }
+            }
+
+            // Alarm Label (Requirement 4: small label stating there is an alarm put on it)
+            if (job.reminderTimeMillis != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val isPast = System.currentTimeMillis() > job.reminderTimeMillis
+                val alarmTimeFormat = remember { SimpleDateFormat("EEE, MMM d 'at' h:mm a", Locale.getDefault()) }
+                val formattedAlarm = alarmTimeFormat.format(Date(job.reminderTimeMillis))
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isPast) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f) else MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPast) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSetAlarm() }
+                        .testTag("job_alarm_label_${job.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Alarm,
+                            contentDescription = "Alarm / Reminder",
+                            tint = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isPast) "Alarm: $formattedAlarm (Rung)" else "Alarm: $formattedAlarm",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            if (!job.reminderReason.isNullOrBlank()) {
+                                Text(
+                                    text = "Reason: ${job.reminderReason}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onSetAlarm,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit Alarm",
+                                tint = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1988,6 +2085,8 @@ private fun CompactJobItemRow(
     onMoveDown: () -> Unit = {},
     onMoveToTop: () -> Unit = {},
     onMoveToBottom: () -> Unit = {},
+    onSetAlarm: () -> Unit = {},
+    onClearAlarm: () -> Unit = {},
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -2032,24 +2131,7 @@ private fun CompactJobItemRow(
                     .background(statusColor)
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Rank badge within group
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = statusColor.copy(alpha = 0.14f)
-            ) {
-                Text(
-                    text = "#$rankInGroup",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = statusColor,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    fontSize = 10.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             // Job Title colored according to status category (Backlog, In Progress, On Hold, Completed)
             Text(
@@ -2061,6 +2143,40 @@ private fun CompactJobItemRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+
+            // Alarm small label (Requirement 4: small label stating there is an alarm put on it)
+            if (job.reminderTimeMillis != null) {
+                val isPast = System.currentTimeMillis() > job.reminderTimeMillis
+                val alarmTimeStr = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(job.reminderTimeMillis))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isPast) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clickable { onSetAlarm() }
+                        .testTag("compact_alarm_badge_${job.id}")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Alarm,
+                            contentDescription = "Alarm / Reminder",
+                            tint = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = if (isPast) "Rung: $alarmTimeStr" else "Alarm: $alarmTimeStr",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
 
             // Inline Move buttons for quick rank adjustments
             if (canMoveUp) {
@@ -2161,6 +2277,25 @@ private fun CompactJobItemRow(
                             onEdit()
                         }
                     )
+                    DropdownMenuItem(
+                        text = { Text(if (job.reminderTimeMillis != null) "Edit Alarm / Reminder" else "Set Alarm / Reminder") },
+                        leadingIcon = { Icon(Icons.Default.Alarm, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            showMenu = false
+                            onSetAlarm()
+                        }
+                    )
+                    if (job.reminderTimeMillis != null) {
+                        DropdownMenuItem(
+                            text = { Text("Clear Alarm", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.AlarmOff, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                showMenu = false
+                                onClearAlarm()
+                            }
+                        )
+                    }
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Mark Backlog") },
                         leadingIcon = { Icon(Icons.Default.Inbox, contentDescription = null) },

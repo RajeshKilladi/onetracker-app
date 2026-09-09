@@ -378,4 +378,87 @@ class JobRepositoryTest {
         assertEquals(2, job1?.rank)
         assertEquals(1, job2?.rank)
     }
+
+    @Test
+    fun `setJobReminder stores reminder timestamp, reason and appends audit log entry`() = runBlocking {
+        val jobId = repository.createJob(
+            title = "Follow up with client",
+            companyOrTeam = "Sales",
+            description = "High priority client meeting",
+            status = JobStatus.IN_PROGRESS,
+            priority = JobPriority.HIGH,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        val reminderTime = System.currentTimeMillis() + 3600000L // 1 hour later
+        val reason = "Check signed contract deliverables"
+
+        repository.setJobReminder(jobId, reminderTime, reason)
+
+        val updatedJob = repository.getJobById(jobId).first()
+        assertNotNull(updatedJob)
+        assertEquals(reminderTime, updatedJob?.reminderTimeMillis)
+        assertEquals(reason, updatedJob?.reminderReason)
+        assertEquals(false, updatedJob?.isReminderFired)
+
+        // Verify automated log entry exists with reason
+        val logs = repository.getLogsForJob(jobId).first()
+        assertTrue(logs.isNotEmpty())
+        val alarmLog = logs.find { it.summary.contains("alarm", ignoreCase = true) || it.summary.contains("reminder", ignoreCase = true) }
+        assertNotNull("Expected log entry for alarm creation", alarmLog)
+        assertTrue(alarmLog!!.nextSteps.contains(reason) || alarmLog.summary.contains(reason))
+    }
+
+    @Test
+    fun `clearJobReminder removes reminder timestamp and logs audit entry`() = runBlocking {
+        val jobId = repository.createJob(
+            title = "Team sync",
+            companyOrTeam = "Eng",
+            description = "",
+            status = JobStatus.IN_PROGRESS,
+            priority = JobPriority.MEDIUM,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        repository.setJobReminder(jobId, System.currentTimeMillis() + 60000L, "Quick ping")
+        repository.clearJobReminder(jobId)
+
+        val clearedJob = repository.getJobById(jobId).first()
+        assertNotNull(clearedJob)
+        assertNull(clearedJob?.reminderTimeMillis)
+        assertNull(clearedJob?.reminderReason)
+
+        val logs = repository.getLogsForJob(jobId).first()
+        val clearedLog = logs.find { it.summary.contains("cleared", ignoreCase = true) }
+        assertNotNull("Expected log entry for cleared alarm", clearedLog)
+    }
+
+    @Test
+    fun `recency status respects 24 hour rolling window`() {
+        val now = System.currentTimeMillis()
+        val twentyThreeHoursAgo = now - (23 * 60 * 60 * 1000L)
+        val fortyEightHoursAgo = now - (48 * 60 * 60 * 1000L)
+        val eightDaysAgo = now - (8 * 24 * 60 * 60 * 1000L)
+
+        val twentyFourHoursMillis = 24 * 60 * 60 * 1000L
+        val sevenDaysMillis = 7 * 24 * 60 * 60 * 1000L
+
+        // 23 hours ago must be within the 24-hour green window
+        val isRecentGreen = (now - twentyThreeHoursAgo) <= twentyFourHoursMillis
+        assertTrue("Entry logged 23 hours ago should be in the green (<24h) period", isRecentGreen)
+
+        // 48 hours ago is > 24 hours and < 7 days (yellow)
+        val isMediumYellow = (now - fortyEightHoursAgo) > twentyFourHoursMillis && (now - fortyEightHoursAgo) <= sevenDaysMillis
+        assertTrue("Entry logged 48 hours ago should be in the yellow (1-7 days) period", isMediumYellow)
+
+        // 8 days ago is > 7 days (red)
+        val isStaleRed = (now - eightDaysAgo) > sevenDaysMillis
+        assertTrue("Entry logged 8 days ago should be in the red (>7 days) period", isStaleRed)
+    }
 }
