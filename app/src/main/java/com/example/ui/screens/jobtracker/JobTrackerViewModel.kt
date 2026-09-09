@@ -29,6 +29,13 @@ enum class JobViewTab {
     NOTES
 }
 
+enum class JobMoveDirection {
+    UP,
+    DOWN,
+    TOP,
+    BOTTOM
+}
+
 // NOTE: JobSortOption is intentionally dormant in the UI per requirements.
 // The sorting logic and state pipeline are preserved intact so they can be re-enabled later without rebuilding.
 enum class JobSortOption(val displayName: String, val shortLabel: String) {
@@ -89,7 +96,7 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
         )
 
     val selectedJobId = MutableStateFlow<Long?>(null)
-    val filterStatus = MutableStateFlow(JobStatus.IN_PROGRESS.name)
+    val filterStatus = MutableStateFlow("ALL")
     val searchQuery = MutableStateFlow("")
 
     // Dormant sort option: Intentionally preserved in ViewModel for future re-enablement.
@@ -145,7 +152,7 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
             }.map { job ->
                 val jobLogs = logsByJobId[job.id] ?: emptyList()
                 val blockerCount = jobLogs.count { it.blockers.isNotBlank() || it.statusUpdate == "BLOCKED" }
-                val latestLog = jobLogs.maxByOrNull { it.dateMillis }
+                val latestLog = jobLogs.maxByOrNull { maxOf(it.dateMillis, it.createdAtMillis) }
                 JobWithStats(
                     job = job,
                     logCount = jobLogs.size,
@@ -154,14 +161,25 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
 
+            val rankComparator = Comparator<JobWithStats> { a, b ->
+                val rankA = if (a.job.rank > 0) a.job.rank else Int.MAX_VALUE
+                val rankB = if (b.job.rank > 0) b.job.rank else Int.MAX_VALUE
+                if (rankA != rankB) {
+                    rankA.compareTo(rankB)
+                } else {
+                    b.job.createdAtMillis.compareTo(a.job.createdAtMillis)
+                }
+            }
+
             when (sort) {
-                JobSortOption.NONE -> filteredList
+                JobSortOption.NONE -> filteredList.sortedWith(rankComparator)
                 JobSortOption.DEADLINE -> filteredList.sortedWith(
                     compareBy<JobWithStats> { it.job.targetEndDateMillis == null }
                         .thenBy { it.job.targetEndDateMillis ?: Long.MAX_VALUE }
                 )
                 JobSortOption.LAST_UPDATED -> filteredList.sortedByDescending { item ->
-                    maxOf(item.latestLog?.dateMillis ?: 0L, item.job.createdAtMillis)
+                    val latestTime = item.latestLog?.let { maxOf(it.dateMillis, it.createdAtMillis) } ?: 0L
+                    maxOf(latestTime, item.job.createdAtMillis)
                 }
                 JobSortOption.CREATION_DATE -> filteredList.sortedByDescending { it.job.createdAtMillis }
             }
@@ -313,6 +331,49 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
     fun deleteLog(logId: Long) {
         viewModelScope.launch {
             repository.deleteLog(logId)
+        }
+    }
+
+    fun moveJobInGroup(
+        jobId: Long,
+        direction: JobMoveDirection,
+        groupJobs: List<JobWithStats>
+    ) {
+        viewModelScope.launch {
+            val ids = groupJobs.map { it.job.id }.toMutableList()
+            val currentIndex = ids.indexOf(jobId)
+            if (currentIndex == -1) return@launch
+
+            when (direction) {
+                JobMoveDirection.UP -> {
+                    if (currentIndex > 0) {
+                        val temp = ids[currentIndex]
+                        ids[currentIndex] = ids[currentIndex - 1]
+                        ids[currentIndex - 1] = temp
+                    }
+                }
+                JobMoveDirection.DOWN -> {
+                    if (currentIndex < ids.size - 1) {
+                        val temp = ids[currentIndex]
+                        ids[currentIndex] = ids[currentIndex + 1]
+                        ids[currentIndex + 1] = temp
+                    }
+                }
+                JobMoveDirection.TOP -> {
+                    if (currentIndex > 0) {
+                        val item = ids.removeAt(currentIndex)
+                        ids.add(0, item)
+                    }
+                }
+                JobMoveDirection.BOTTOM -> {
+                    if (currentIndex < ids.size - 1) {
+                        val item = ids.removeAt(currentIndex)
+                        ids.add(item)
+                    }
+                }
+            }
+
+            repository.reorderJobs(ids)
         }
     }
 }

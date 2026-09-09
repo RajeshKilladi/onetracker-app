@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface JobDao {
 
-    @Query("SELECT * FROM jobs ORDER BY createdAtMillis DESC")
+    @Query("SELECT * FROM jobs ORDER BY CASE WHEN rank = 0 THEN 999999 ELSE rank END ASC, createdAtMillis DESC")
     fun getAllJobs(): Flow<List<JobEntity>>
 
     @Query("SELECT * FROM jobs WHERE id = :id")
@@ -26,6 +26,12 @@ interface JobDao {
 
     @Update
     suspend fun updateJob(job: JobEntity)
+
+    @Query("UPDATE jobs SET rank = :rank WHERE id = :id")
+    suspend fun updateJobRank(id: Long, rank: Int)
+
+    @Query("SELECT MAX(rank) FROM jobs WHERE status = :status")
+    suspend fun getMaxRankForStatus(status: String): Int?
 
     @Query("UPDATE jobs SET status = :status, completedDateMillis = :completedDateMillis WHERE id = :id")
     suspend fun updateJobStatus(id: Long, status: String, completedDateMillis: Long?)

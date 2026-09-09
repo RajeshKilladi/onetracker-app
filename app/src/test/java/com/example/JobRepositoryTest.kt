@@ -309,4 +309,73 @@ class JobRepositoryTest {
         assertNotNull(reopenedLogs.find { it.summary.contains("Reason: Regression discovered in production") })
         assertNotNull(reopenedLogs.find { it.summary.contains("Status changed from Completed to In Progress") })
     }
+
+    @Test
+    fun `new jobs receive sequential ranks within status group`() = runBlocking {
+        val job1Id = repository.createJob(
+            title = "Job 1",
+            companyOrTeam = "Team",
+            description = "",
+            status = JobStatus.IN_PROGRESS,
+            priority = JobPriority.MEDIUM,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        val job2Id = repository.createJob(
+            title = "Job 2",
+            companyOrTeam = "Team",
+            description = "",
+            status = JobStatus.IN_PROGRESS,
+            priority = JobPriority.MEDIUM,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        val job1 = repository.getJobById(job1Id).first()
+        val job2 = repository.getJobById(job2Id).first()
+
+        assertEquals(1, job1?.rank)
+        assertEquals(2, job2?.rank)
+    }
+
+    @Test
+    fun `reorderJobs updates rank order in database`() = runBlocking {
+        val job1Id = repository.createJob(
+            title = "Task A",
+            companyOrTeam = "Team",
+            description = "",
+            status = JobStatus.IN_PROGRESS,
+            priority = JobPriority.MEDIUM,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        val job2Id = repository.createJob(
+            title = "Task B",
+            companyOrTeam = "Team",
+            description = "",
+            status = JobStatus.IN_PROGRESS,
+            priority = JobPriority.MEDIUM,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        // Move Task B to top (rank 1), Task A to second (rank 2)
+        repository.reorderJobs(listOf(job2Id, job1Id))
+
+        val job1 = repository.getJobById(job1Id).first()
+        val job2 = repository.getJobById(job2Id).first()
+
+        assertEquals(2, job1?.rank)
+        assertEquals(1, job2?.rank)
+    }
 }

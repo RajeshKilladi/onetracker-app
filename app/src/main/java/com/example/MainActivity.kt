@@ -518,7 +518,10 @@ fun OneTrackerApp(
                                 onChangeJobStatus = { id, fromStatus, toStatus, reason, holdDueDate ->
                                     jobTrackerViewModel.changeJobStatus(id, fromStatus, toStatus, reason, holdDueDate)
                                 },
-                                onDeleteJob = { jobTrackerViewModel.deleteJob(it) }
+                                onDeleteJob = { jobTrackerViewModel.deleteJob(it) },
+                                onMoveJob = { jobId, direction, groupJobs ->
+                                    jobTrackerViewModel.moveJobInGroup(jobId, direction, groupJobs)
+                                }
                             )
                         }
                         NavDrawerItem.TASKS -> {

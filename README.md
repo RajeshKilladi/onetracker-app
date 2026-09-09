@@ -37,7 +37,7 @@ A modern, offline-first personal productivity and work-management Android applic
       - **Collapsible Headers**: Each status banner features an interactive expand/collapse toggle button (and clickable header banner) to quickly show or hide job items.
     - **None**: Ungrouped standard list view.
     - Grouping choices are persisted across app sessions via `SharedPreferences`.
-  - **Smart Default Filter**: Job Tracker defaults to **In Progress** jobs upon opening to keep the focus purely on active deliverables while hiding completed/archived jobs until explicitly requested.
+  - **Smart Default Filter**: Job Tracker defaults to **All** jobs upon opening, allowing users to immediately see active work in the expanded *In Progress* and *On Hold* sections while keeping *Backlog* and *Completed* neatly collapsed.
   - **View Mode Switch**: Toggle button positioned adjacent to Sort/Group allowing seamless switching between:
     - **Detailed View**: Rich project cards displaying descriptions, status badges, priority chips, target dates, latest log summaries, blocker alerts, and log count chips.
     - **Compact View**: High-density title-only list showing job names and subtle status pills, allowing 8–10+ jobs to be visible at once.
@@ -61,9 +61,15 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Dedicated Notes Tab**: Directly view, search, add, edit, pin, and manage notes linked specifically to a job.
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
 - **Color Accent Tags**: Color-code individual jobs for quick visual recognition.
-- **Progress Log Recency Visual Indicator**: Job cards (both in Detailed and Compact view) dynamically tint their background and borders based on log activity:
-  - 🟢 **Very Light Green**: Progress log recorded today (up-to-date).
-  - 🟠 **Very Light Orange**: Most recent progress log recorded within the last 7 days (active recently).
+- **Intra-Group Job Reordering & Priority Ranking**:
+  - **Manual Rank Ordering**: Reorder tasks and jobs directly within any status group (or in the ungrouped list).
+  - **Rank Badges**: Prominently displays the current priority order within the group (`#1`, `#2`, `#3`, etc.).
+  - **Inline Move Up / Down Buttons**: Tap the inline arrow controls directly on the card or row to step items up or down.
+  - **Quick Menu Actions**: Job options menu includes *Move to Top*, *Move Up*, *Move Down*, and *Move to Bottom* for instant positioning.
+  - **Persistent Ranks**: Ranks are stored in the Room Database (`rank` column) and automatically preserved across status movements.
+- **Progress Log Recency Visual Indicator (24-Hour Sliding Window)**: Job cards (both in Detailed and Compact view) dynamically tint their background and borders based on log activity:
+  - 🟢 **Very Light Green**: Updated within the last 24 hours (a full 24-hour rolling window from the last log entry).
+  - 🟠 **Very Light Orange**: Most recent progress log recorded between 24 hours and 7 days ago.
   - 🔴 **Very Light Red**: No progress logs recorded in the last 7 days or no logs yet (attention required).
   - ⚪ **Standard Surface**: Completed jobs retain their neutral card appearance.
 

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,8 +44,10 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PriorityHigh
@@ -141,37 +144,19 @@ fun calculateJobLogRecency(status: String, latestLogMillis: Long?): JobLogRecenc
         return JobLogRecency.NO_LOG_OVER_7_DAYS
     }
 
-    val now = Calendar.getInstance()
-    val logCal = Calendar.getInstance().apply { timeInMillis = latestLogMillis }
+    val nowMillis = System.currentTimeMillis()
+    val diffMillis = nowMillis - latestLogMillis
 
-    // If logged today or future date
-    val isSameDay = now.get(Calendar.YEAR) == logCal.get(Calendar.YEAR) &&
-                    now.get(Calendar.DAY_OF_YEAR) == logCal.get(Calendar.DAY_OF_YEAR)
-    if (isSameDay || latestLogMillis >= now.timeInMillis) {
-        return JobLogRecency.TODAY
-    }
+    val twentyFourHoursMillis = 24L * 60 * 60 * 1000L // 24 hours
+    val sevenDaysMillis = 7L * 24 * 60 * 60 * 1000L   // 7 days
 
-    // Normalize both to midnight to count calendar days accurately
-    val nowMidnight = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-    val logMidnight = Calendar.getInstance().apply {
-        timeInMillis = latestLogMillis
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-
-    val diffDays = ((nowMidnight.timeInMillis - logMidnight.timeInMillis) / (1000L * 60 * 60 * 24)).toInt()
-
-    return if (diffDays in 1..7) {
-        JobLogRecency.LAST_7_DAYS
-    } else {
-        JobLogRecency.NO_LOG_OVER_7_DAYS
+    return when {
+        // Updated within the last 24 hours (or slightly future due to clock skew) -> Green
+        diffMillis <= twentyFourHoursMillis -> JobLogRecency.TODAY
+        // Updated between 24 hours and 7 days ago -> Yellow
+        diffMillis <= sevenDaysMillis -> JobLogRecency.LAST_7_DAYS
+        // No update in the last 7 days -> Red
+        else -> JobLogRecency.NO_LOG_OVER_7_DAYS
     }
 }
 
@@ -234,6 +219,7 @@ fun JobTrackerScreen(
     onUpdateJobStatus: (Long, JobStatus, Long?) -> Unit = { _, _, _ -> },
     onChangeJobStatus: (Long, JobStatus, JobStatus, String, Long?) -> Unit = { _, _, _, _, _ -> },
     onDeleteJob: (Long) -> Unit,
+    onMoveJob: (Long, JobMoveDirection, List<JobWithStats>) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -404,10 +390,19 @@ fun JobTrackerScreen(
                 ) {
                     when (groupingOption) {
                         JobGrouping.NONE -> {
-                            items(jobsWithStats, key = { it.job.id }) { item ->
+                            itemsIndexed(jobsWithStats, key = { _, it -> it.job.id }) { index, item ->
+                                val canMoveUp = index > 0
+                                val canMoveDown = index < jobsWithStats.size - 1
                                 if (isCompactView) {
                                     CompactJobItemRow(
                                         jobWithStats = item,
+                                        rankInGroup = index + 1,
+                                        canMoveUp = canMoveUp,
+                                        canMoveDown = canMoveDown,
+                                        onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, jobsWithStats) },
+                                        onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, jobsWithStats) },
+                                        onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, jobsWithStats) },
+                                        onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, jobsWithStats) },
                                         onClick = { onSelectJob(item.job.id) },
                                         onEdit = { editingJob = item.job },
                                         onDelete = { deletingJobId = item.job.id },
@@ -416,6 +411,13 @@ fun JobTrackerScreen(
                                 } else {
                                     JobItemCard(
                                         jobWithStats = item,
+                                        rankInGroup = index + 1,
+                                        canMoveUp = canMoveUp,
+                                        canMoveDown = canMoveDown,
+                                        onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, jobsWithStats) },
+                                        onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, jobsWithStats) },
+                                        onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, jobsWithStats) },
+                                        onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, jobsWithStats) },
                                         onClick = { onSelectJob(item.job.id) },
                                         onEdit = { editingJob = item.job },
                                         onDelete = { deletingJobId = item.job.id },
@@ -487,10 +489,19 @@ fun JobTrackerScreen(
                                         )
                                     }
                                     if (isGroupExpanded) {
-                                        items(group.jobs, key = { it.job.id }) { item ->
+                                        itemsIndexed(group.jobs, key = { _, it -> it.job.id }) { index, item ->
+                                            val canMoveUp = index > 0
+                                            val canMoveDown = index < group.jobs.size - 1
                                             if (isCompactView) {
                                                 CompactJobItemRow(
                                                     jobWithStats = item,
+                                                    rankInGroup = index + 1,
+                                                    canMoveUp = canMoveUp,
+                                                    canMoveDown = canMoveDown,
+                                                    onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, group.jobs) },
+                                                    onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, group.jobs) },
+                                                    onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, group.jobs) },
+                                                    onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, group.jobs) },
                                                     onClick = { onSelectJob(item.job.id) },
                                                     onEdit = { editingJob = item.job },
                                                     onDelete = { deletingJobId = item.job.id },
@@ -499,6 +510,13 @@ fun JobTrackerScreen(
                                             } else {
                                                 JobItemCard(
                                                     jobWithStats = item,
+                                                    rankInGroup = index + 1,
+                                                    canMoveUp = canMoveUp,
+                                                    canMoveDown = canMoveDown,
+                                                    onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, group.jobs) },
+                                                    onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, group.jobs) },
+                                                    onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, group.jobs) },
+                                                    onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, group.jobs) },
                                                     onClick = { onSelectJob(item.job.id) },
                                                     onEdit = { editingJob = item.job },
                                                     onDelete = { deletingJobId = item.job.id },
@@ -1547,6 +1565,13 @@ private fun Modifier.statusOneSecondGesture(
 @Composable
 private fun JobItemCard(
     jobWithStats: JobWithStats,
+    rankInGroup: Int = 1,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    onMoveToTop: () -> Unit = {},
+    onMoveToBottom: () -> Unit = {},
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -1567,7 +1592,8 @@ private fun JobItemCard(
     val startDateStr = dateFormat.format(Date(job.startDateMillis))
     val targetEndDateStr = job.targetEndDateMillis?.let { dateFormat.format(Date(it)) }
 
-    val recency = calculateJobLogRecency(job.status, jobWithStats.latestLog?.dateMillis)
+    val latestLogMillis = jobWithStats.latestLog?.let { maxOf(it.dateMillis, it.createdAtMillis) }
+    val recency = calculateJobLogRecency(job.status, latestLogMillis)
     val (cardBg, cardBorder) = getJobCardColors(recency)
 
     Card(
@@ -1586,7 +1612,7 @@ private fun JobItemCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Header Row: Status color bar, Title, Menu
+            // Header Row: Status color bar, Rank Badge, Title, Move buttons, Menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1598,7 +1624,23 @@ private fun JobItemCard(
                         .background(statusColor)
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Rank Badge within group (e.g., #1, #2, #3...)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = statusColor.copy(alpha = 0.14f),
+                    modifier = Modifier.padding(end = 8.dp)
+                ) {
+                    Text(
+                        text = "#$rankInGroup",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontSize = 11.sp
+                    )
+                }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1609,6 +1651,40 @@ private fun JobItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                // Move Up button
+                if (canMoveUp) {
+                    IconButton(
+                        onClick = onMoveUp,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("move_up_job_${job.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowUp,
+                            contentDescription = "Move Up",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                // Move Down button
+                if (canMoveDown) {
+                    IconButton(
+                        onClick = onMoveDown,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("move_down_job_${job.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Move Down",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
                 // Options Menu
@@ -1628,6 +1704,46 @@ private fun JobItemCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        if (canMoveUp) {
+                            DropdownMenuItem(
+                                text = { Text("Move to Top") },
+                                leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onMoveToTop()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Move Up") },
+                                leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onMoveUp()
+                                }
+                            )
+                        }
+                        if (canMoveDown) {
+                            DropdownMenuItem(
+                                text = { Text("Move Down") },
+                                leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onMoveDown()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Move to Bottom") },
+                                leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onMoveToBottom()
+                                }
+                            )
+                        }
+                        if (canMoveUp || canMoveDown) {
+                            HorizontalDivider()
+                        }
+
                         DropdownMenuItem(
                             text = { Text("Edit Job Details") },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
@@ -1865,6 +1981,13 @@ private fun JobItemCard(
 @Composable
 private fun CompactJobItemRow(
     jobWithStats: JobWithStats,
+    rankInGroup: Int = 1,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    onMoveToTop: () -> Unit = {},
+    onMoveToBottom: () -> Unit = {},
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -1880,7 +2003,8 @@ private fun CompactJobItemRow(
     }
     var showMenu by remember { mutableStateOf(false) }
 
-    val recency = calculateJobLogRecency(job.status, jobWithStats.latestLog?.dateMillis)
+    val latestLogMillis = jobWithStats.latestLog?.let { maxOf(it.dateMillis, it.createdAtMillis) }
+    val recency = calculateJobLogRecency(job.status, latestLogMillis)
     val (cardBg, cardBorder) = getJobCardColors(recency)
 
     Card(
@@ -1897,7 +2021,7 @@ private fun CompactJobItemRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Status indicator pill
@@ -1908,7 +2032,24 @@ private fun CompactJobItemRow(
                     .background(statusColor)
             )
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Rank badge within group
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = statusColor.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = "#$rankInGroup",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = statusColor,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    fontSize = 10.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
 
             // Job Title colored according to status category (Backlog, In Progress, On Hold, Completed)
             Text(
@@ -1921,7 +2062,38 @@ private fun CompactJobItemRow(
                 modifier = Modifier.weight(1f)
             )
 
-            Spacer(modifier = Modifier.width(4.dp))
+            // Inline Move buttons for quick rank adjustments
+            if (canMoveUp) {
+                IconButton(
+                    onClick = onMoveUp,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("compact_move_up_${job.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = "Move Up",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (canMoveDown) {
+                IconButton(
+                    onClick = onMoveDown,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("compact_move_down_${job.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Move Down",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
 
             // Options Menu
             Box {
@@ -1941,6 +2113,46 @@ private fun CompactJobItemRow(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false }
                 ) {
+                    if (canMoveUp) {
+                        DropdownMenuItem(
+                            text = { Text("Move to Top") },
+                            leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onMoveToTop()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move Up") },
+                            leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onMoveUp()
+                            }
+                        )
+                    }
+                    if (canMoveDown) {
+                        DropdownMenuItem(
+                            text = { Text("Move Down") },
+                            leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onMoveDown()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to Bottom") },
+                            leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onMoveToBottom()
+                            }
+                        )
+                    }
+                    if (canMoveUp || canMoveDown) {
+                        HorizontalDivider()
+                    }
+
                     DropdownMenuItem(
                         text = { Text("Edit Job Details") },
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },

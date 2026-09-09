@@ -28,6 +28,7 @@ class JobRepository(private val jobDao: JobDao) {
         holdDueDate: Long? = null,
         holdReason: String = ""
     ): Long {
+        val maxRank = jobDao.getMaxRankForStatus(status.name) ?: 0
         val job = JobEntity(
             title = title,
             companyOrTeam = companyOrTeam,
@@ -37,7 +38,8 @@ class JobRepository(private val jobDao: JobDao) {
             startDateMillis = startDateMillis,
             targetEndDateMillis = targetEndDateMillis,
             colorTag = colorTag,
-            holdDueDate = if (status == JobStatus.ON_HOLD) holdDueDate else null
+            holdDueDate = if (status == JobStatus.ON_HOLD) holdDueDate else null,
+            rank = maxRank + 1
         )
         val jobId = jobDao.insertJob(job)
         val now = System.currentTimeMillis()
@@ -106,7 +108,9 @@ class JobRepository(private val jobDao: JobDao) {
         val completedDate = if (toStatus == JobStatus.COMPLETED) now else null
         val targetHoldDate = if (toStatus == JobStatus.ON_HOLD) holdDueDate else null
 
+        val maxRank = jobDao.getMaxRankForStatus(toStatus.name) ?: 0
         jobDao.updateJobStatusWithHold(jobId, toStatus.name, completedDate, targetHoldDate)
+        jobDao.updateJobRank(jobId, maxRank + 1)
 
         val statusUpdateTag = when (toStatus) {
             JobStatus.ON_HOLD -> "BLOCKED"
@@ -196,6 +200,12 @@ class JobRepository(private val jobDao: JobDao) {
 
     suspend fun deleteJob(jobId: Long) {
         jobDao.deleteJobById(jobId)
+    }
+
+    suspend fun reorderJobs(jobIds: List<Long>) {
+        jobIds.forEachIndexed { index, id ->
+            jobDao.updateJobRank(id, index + 1)
+        }
     }
 
     suspend fun addLog(

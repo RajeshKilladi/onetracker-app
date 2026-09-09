@@ -52,7 +52,8 @@ data class JobEntity(
     val completedDateMillis: Long? = null,
     val colorTag: Int = 0,
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val holdDueDate: Long? = null
+    val holdDueDate: Long? = null,
+    val rank: Int = 0
 )
 
 @Entity(
