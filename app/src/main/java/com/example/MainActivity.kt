@@ -550,6 +550,9 @@ fun OneTrackerApp(
                                 onMoveJob = { jobId, direction, groupJobs ->
                                     jobTrackerViewModel.moveJobInGroup(jobId, direction, groupJobs)
                                 },
+                                onReorderJobs = { jobIds ->
+                                    jobTrackerViewModel.reorderJobs(jobIds)
+                                },
                                 onSetReminder = { jobId, timeMillis, reason ->
                                     jobTrackerViewModel.setJobReminder(jobId, timeMillis, reason)
                                 },

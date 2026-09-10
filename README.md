@@ -62,11 +62,11 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.
 - **Color Accent Tags**: Color-code individual jobs for quick visual recognition.
 - **Intra-Group Job Reordering & Priority Ranking**:
-  - **Manual Rank Ordering**: Reorder tasks and jobs directly within any status group (or in the ungrouped list).
+  - **Drag-and-Drop Reordering**: Reorder jobs intuitively within any status group (or in the ungrouped list) by long-pressing any job card/row or by dragging the dedicated drag handle icon on the card.
+  - **Real-Time Visual & Haptic Feedback**: Smooth scale effect, elevation shadow, accent border highlight, and haptic feedback while dragging, with live positional preview in the list.
   - **Rank Badges**: Prominently displays the current priority order within the group (`#1`, `#2`, `#3`, etc.).
-  - **Inline Move Up / Down Buttons**: Tap the inline arrow controls directly on the card or row to step items up or down.
-  - **Quick Menu Actions**: Job options menu includes *Move to Top*, *Move Up*, *Move Down*, and *Move to Bottom* for instant positioning.
-  - **Persistent Ranks**: Ranks are stored in the Room Database (`rank` column) and automatically preserved across status movements.
+  - **Clean Options Menu**: Focused strictly on job management (Edit Job Details, Set/Clear Alarm or Reminder, Status transitions, and Delete) without redundant menu buttons.
+  - **Persistent Ranks**: Custom order ranks are stored in the Room Database (`rank` column) and automatically preserved across app restarts and status movements.
 - **Progress Log Recency Visual Indicator (24-Hour Sliding Window)**: Job cards (both in Detailed and Compact view) dynamically tint their background and borders based on log activity:
   - 🟢 **Very Light Green**: Updated within the last 24 hours (a full 24-hour rolling window from the last log entry).
   - 🟠 **Very Light Orange**: Most recent progress log recorded between 24 hours and 7 days ago.

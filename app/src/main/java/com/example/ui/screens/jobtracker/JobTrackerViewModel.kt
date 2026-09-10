@@ -384,6 +384,15 @@ class JobTrackerViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun reorderJobs(jobIds: List<Long>) {
+        viewModelScope.launch {
+            if (sortOption.value != JobSortOption.NONE) {
+                sortOption.value = JobSortOption.NONE
+            }
+            repository.reorderJobs(jobIds)
+        }
+    }
+
     fun setJobReminder(jobId: Long, reminderTimeMillis: Long, reason: String) {
         viewModelScope.launch {
             val job = repository.getJobById(jobId).firstOrNull() ?: return@launch

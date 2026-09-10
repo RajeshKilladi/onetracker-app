@@ -53,6 +53,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.remember
+import androidx.core.content.res.ResourcesCompat
 import com.example.R
 
 @Composable
@@ -127,10 +131,22 @@ fun AboutScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            val painter = runCatching { painterResource(id = R.drawable.img_rajesh_profile) }.getOrNull()
-            if (painter != null) {
+            val bitmap = remember(context) {
+                try {
+                    val drawable = ResourcesCompat.getDrawable(
+                        context.resources,
+                        R.drawable.img_rajesh_profile,
+                        context.theme
+                    )
+                    (drawable as? BitmapDrawable)?.bitmap
+                } catch (e: Throwable) {
+                    null
+                }
+            }
+
+            if (bitmap != null) {
                 Image(
-                    painter = painter,
+                    bitmap = bitmap.asImageBitmap(),
                     contentDescription = "Profile Photo of Rajesh Killadi",
                     modifier = Modifier
                         .fillMaxSize()

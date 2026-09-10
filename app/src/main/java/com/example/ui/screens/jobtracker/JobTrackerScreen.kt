@@ -2,12 +2,16 @@ package com.example.ui.screens.jobtracker
 
 import android.app.DatePickerDialog
 import android.widget.DatePicker
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -85,6 +90,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,14 +102,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.data.local.model.JobEntity
 import com.example.data.local.model.JobPriority
 import com.example.data.local.model.JobStatus
@@ -223,17 +235,114 @@ fun JobTrackerScreen(
     onChangeJobStatus: (Long, JobStatus, JobStatus, String, Long?) -> Unit = { _, _, _, _, _ -> },
     onDeleteJob: (Long) -> Unit,
     onMoveJob: (Long, JobMoveDirection, List<JobWithStats>) -> Unit = { _, _, _ -> },
+    onReorderJobs: (List<Long>) -> Unit = {},
     onSetReminder: (jobId: Long, reminderTimeMillis: Long, reason: String) -> Unit = { _, _, _ -> },
     onClearReminder: (jobId: Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingJob by remember { mutableStateOf<JobEntity?>(null) }
     var deletingJobId by remember { mutableStateOf<Long?>(null) }
     var alarmJob by remember { mutableStateOf<JobEntity?>(null) }
     var statusTransitionRequest by remember { mutableStateOf<StatusTransitionRequest?>(null) }
     var isStatusExpanded by remember { mutableStateOf(false) }
+
+    // Drag-to-reorder state management
+    var draggingJobId by remember { mutableStateOf<Long?>(null) }
+    var draggingGroupId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val itemHeightPx = remember(density, isCompactView) {
+        with(density) { (if (isCompactView) 68.dp else 160.dp).toPx() }
+    }
+
+    // Map of group identifiers to ordered jobs for smooth real-time swaps
+    var groupJobsMap by remember { mutableStateOf<Map<String, List<JobWithStats>>>(emptyMap()) }
+
+    LaunchedEffect(jobsWithStats, groupingOption) {
+        if (draggingJobId == null) {
+            val inProgress = jobsWithStats.filter { it.job.status == JobStatus.IN_PROGRESS.name }
+            val onHold = jobsWithStats.filter { it.job.status == JobStatus.ON_HOLD.name || it.job.status == "BLOCKED" }
+            val backlog = jobsWithStats.filter { it.job.status == JobStatus.BACKLOG.name }
+            val completed = jobsWithStats.filter { it.job.status == JobStatus.COMPLETED.name }
+
+            groupJobsMap = mapOf(
+                "ALL" to jobsWithStats,
+                JobStatus.IN_PROGRESS.name to inProgress,
+                JobStatus.ON_HOLD.name to onHold,
+                JobStatus.BACKLOG.name to backlog,
+                JobStatus.COMPLETED.name to completed
+            )
+        }
+    }
+
+    val handleDragStart: (Long, String) -> Unit = { jobId, groupId ->
+        draggingJobId = jobId
+        draggingGroupId = groupId
+        dragOffsetY = 0f
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    val handleDrag: (Float) -> Unit = { deltaY ->
+        val groupId = draggingGroupId
+        val jobId = draggingJobId
+        if (groupId != null && jobId != null) {
+            dragOffsetY += deltaY
+            val currentGroup = groupJobsMap[groupId] ?: emptyList()
+            val currentIndex = currentGroup.indexOfFirst { it.job.id == jobId }
+            if (currentIndex != -1 && currentGroup.size > 1) {
+                val threshold = if (itemHeightPx > 0f) itemHeightPx * 0.55f else 140f
+                if (dragOffsetY > threshold && currentIndex < currentGroup.size - 1) {
+                    val targetIndex = currentIndex + 1
+                    val mutable = currentGroup.toMutableList()
+                    java.util.Collections.swap(mutable, currentIndex, targetIndex)
+                    groupJobsMap = groupJobsMap + (groupId to mutable)
+                    dragOffsetY -= if (itemHeightPx > 0f) itemHeightPx else 140f
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                } else if (dragOffsetY < -threshold && currentIndex > 0) {
+                    val targetIndex = currentIndex - 1
+                    val mutable = currentGroup.toMutableList()
+                    java.util.Collections.swap(mutable, currentIndex, targetIndex)
+                    groupJobsMap = groupJobsMap + (groupId to mutable)
+                    dragOffsetY += if (itemHeightPx > 0f) itemHeightPx else 140f
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+        }
+    }
+
+    val handleDragEnd: () -> Unit = {
+        val groupId = draggingGroupId
+        if (groupId != null) {
+            val finalJobs = groupJobsMap[groupId] ?: emptyList()
+            if (finalJobs.isNotEmpty()) {
+                onReorderJobs(finalJobs.map { it.job.id })
+            }
+        }
+        draggingJobId = null
+        draggingGroupId = null
+        dragOffsetY = 0f
+    }
+
+    val handleDragCancel: () -> Unit = {
+        val inProgress = jobsWithStats.filter { it.job.status == JobStatus.IN_PROGRESS.name }
+        val onHold = jobsWithStats.filter { it.job.status == JobStatus.ON_HOLD.name || it.job.status == "BLOCKED" }
+        val backlog = jobsWithStats.filter { it.job.status == JobStatus.BACKLOG.name }
+        val completed = jobsWithStats.filter { it.job.status == JobStatus.COMPLETED.name }
+
+        groupJobsMap = mapOf(
+            "ALL" to jobsWithStats,
+            JobStatus.IN_PROGRESS.name to inProgress,
+            JobStatus.ON_HOLD.name to onHold,
+            JobStatus.BACKLOG.name to backlog,
+            JobStatus.COMPLETED.name to completed
+        )
+        draggingJobId = null
+        draggingGroupId = null
+        dragOffsetY = 0f
+    }
 
     // Status groups expanded state: In Progress and On Hold expanded by default; Backlog and Completed collapsed by default
     var expandedStatuses by remember {
@@ -396,19 +505,19 @@ fun JobTrackerScreen(
                 ) {
                     when (groupingOption) {
                         JobGrouping.NONE -> {
-                            itemsIndexed(jobsWithStats, key = { _, it -> it.job.id }) { index, item ->
-                                val canMoveUp = index > 0
-                                val canMoveDown = index < jobsWithStats.size - 1
+                            val displayedAllJobs = groupJobsMap["ALL"] ?: jobsWithStats
+                            itemsIndexed(displayedAllJobs, key = { _, it -> it.job.id }) { index, item ->
+                                val isItemDragging = draggingJobId == item.job.id
                                 if (isCompactView) {
                                     CompactJobItemRow(
                                         jobWithStats = item,
                                         rankInGroup = index + 1,
-                                        canMoveUp = canMoveUp,
-                                        canMoveDown = canMoveDown,
-                                        onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, jobsWithStats) },
-                                        onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, jobsWithStats) },
-                                        onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, jobsWithStats) },
-                                        onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, jobsWithStats) },
+                                        isDragging = isItemDragging,
+                                        dragOffsetY = if (isItemDragging) dragOffsetY else 0f,
+                                        onDragStart = { handleDragStart(item.job.id, "ALL") },
+                                        onDrag = handleDrag,
+                                        onDragEnd = handleDragEnd,
+                                        onDragCancel = handleDragCancel,
                                         onSetAlarm = { alarmJob = item.job },
                                         onClearAlarm = { onClearReminder(item.job.id) },
                                         onClick = { onSelectJob(item.job.id) },
@@ -420,12 +529,12 @@ fun JobTrackerScreen(
                                     JobItemCard(
                                         jobWithStats = item,
                                         rankInGroup = index + 1,
-                                        canMoveUp = canMoveUp,
-                                        canMoveDown = canMoveDown,
-                                        onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, jobsWithStats) },
-                                        onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, jobsWithStats) },
-                                        onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, jobsWithStats) },
-                                        onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, jobsWithStats) },
+                                        isDragging = isItemDragging,
+                                        dragOffsetY = if (isItemDragging) dragOffsetY else 0f,
+                                        onDragStart = { handleDragStart(item.job.id, "ALL") },
+                                        onDrag = handleDrag,
+                                        onDragEnd = handleDragEnd,
+                                        onDragCancel = handleDragCancel,
                                         onSetAlarm = { alarmJob = item.job },
                                         onClearAlarm = { onClearReminder(item.job.id) },
                                         onClick = { onSelectJob(item.job.id) },
@@ -479,12 +588,13 @@ fun JobTrackerScreen(
                             )
 
                             statusGroupConfigs.forEach { group ->
-                                if (group.jobs.isNotEmpty()) {
+                                val displayedGroupJobs = groupJobsMap[group.statusKey] ?: group.jobs
+                                if (displayedGroupJobs.isNotEmpty()) {
                                     val isGroupExpanded = expandedStatuses.contains(group.statusKey)
                                     item(key = group.headerItemKey) {
                                         JobGroupSectionHeader(
                                             title = group.title,
-                                            count = group.jobs.size,
+                                            count = displayedGroupJobs.size,
                                             color = group.color,
                                             icon = group.icon,
                                             isCollapsible = true,
@@ -499,19 +609,18 @@ fun JobTrackerScreen(
                                         )
                                     }
                                     if (isGroupExpanded) {
-                                        itemsIndexed(group.jobs, key = { _, it -> it.job.id }) { index, item ->
-                                            val canMoveUp = index > 0
-                                            val canMoveDown = index < group.jobs.size - 1
+                                        itemsIndexed(displayedGroupJobs, key = { _, it -> it.job.id }) { index, item ->
+                                            val isItemDragging = draggingJobId == item.job.id
                                             if (isCompactView) {
                                                 CompactJobItemRow(
                                                     jobWithStats = item,
                                                     rankInGroup = index + 1,
-                                                    canMoveUp = canMoveUp,
-                                                    canMoveDown = canMoveDown,
-                                                    onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, group.jobs) },
-                                                    onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, group.jobs) },
-                                                    onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, group.jobs) },
-                                                    onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, group.jobs) },
+                                                    isDragging = isItemDragging,
+                                                    dragOffsetY = if (isItemDragging) dragOffsetY else 0f,
+                                                    onDragStart = { handleDragStart(item.job.id, group.statusKey) },
+                                                    onDrag = handleDrag,
+                                                    onDragEnd = handleDragEnd,
+                                                    onDragCancel = handleDragCancel,
                                                     onSetAlarm = { alarmJob = item.job },
                                                     onClearAlarm = { onClearReminder(item.job.id) },
                                                     onClick = { onSelectJob(item.job.id) },
@@ -523,12 +632,12 @@ fun JobTrackerScreen(
                                                 JobItemCard(
                                                     jobWithStats = item,
                                                     rankInGroup = index + 1,
-                                                    canMoveUp = canMoveUp,
-                                                    canMoveDown = canMoveDown,
-                                                    onMoveUp = { onMoveJob(item.job.id, JobMoveDirection.UP, group.jobs) },
-                                                    onMoveDown = { onMoveJob(item.job.id, JobMoveDirection.DOWN, group.jobs) },
-                                                    onMoveToTop = { onMoveJob(item.job.id, JobMoveDirection.TOP, group.jobs) },
-                                                    onMoveToBottom = { onMoveJob(item.job.id, JobMoveDirection.BOTTOM, group.jobs) },
+                                                    isDragging = isItemDragging,
+                                                    dragOffsetY = if (isItemDragging) dragOffsetY else 0f,
+                                                    onDragStart = { handleDragStart(item.job.id, group.statusKey) },
+                                                    onDrag = handleDrag,
+                                                    onDragEnd = handleDragEnd,
+                                                    onDragCancel = handleDragCancel,
                                                     onSetAlarm = { alarmJob = item.job },
                                                     onClearAlarm = { onClearReminder(item.job.id) },
                                                     onClick = { onSelectJob(item.job.id) },
@@ -1594,14 +1703,15 @@ private fun Modifier.statusOneSecondGesture(
 
 @Composable
 private fun JobItemCard(
+    modifier: Modifier = Modifier,
     jobWithStats: JobWithStats,
     rankInGroup: Int = 1,
-    canMoveUp: Boolean = false,
-    canMoveDown: Boolean = false,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {},
-    onMoveToTop: () -> Unit = {},
-    onMoveToBottom: () -> Unit = {},
+    isDragging: Boolean = false,
+    dragOffsetY: Float = 0f,
+    onDragStart: () -> Unit = {},
+    onDrag: (Float) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
     onSetAlarm: () -> Unit = {},
     onClearAlarm: () -> Unit = {},
     onClick: () -> Unit,
@@ -1628,23 +1738,56 @@ private fun JobItemCard(
     val recency = calculateJobLogRecency(job.status, latestLogMillis)
     val (cardBg, cardBorder) = getJobCardColors(recency)
 
+    val elevation by animateDpAsState(
+        targetValue = if (isDragging) 10.dp else 2.dp,
+        label = "dragElevation"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (isDragging) 1.03f else 1.0f,
+        label = "dragScale"
+    )
+    val draggingBorder = if (isDragging) {
+        BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+    } else {
+        cardBorder
+    }
+
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .zIndex(if (isDragging) 10f else 1f)
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffsetY else 0f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = elevation.toPx()
+            }
+            .pointerInput(job.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { onDragStart() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDrag(dragAmount.y)
+                    },
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragCancel() }
+                )
+            }
             .testTag("job_card_${job.id}"),
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = cardBg
+            containerColor = if (isDragging) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f) else cardBg
         ),
-        border = cardBorder
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+        border = draggingBorder
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Header Row: Status color bar, Rank Badge, Title, Move buttons, Menu
+            // Header Row: Status color bar, Title, Drag handle, Menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1669,38 +1812,30 @@ private fun JobItemCard(
                     )
                 }
 
-                // Move Up button
-                if (canMoveUp) {
-                    IconButton(
-                        onClick = onMoveUp,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("move_up_job_${job.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowUp,
-                            contentDescription = "Move Up",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                // Move Down button
-                if (canMoveDown) {
-                    IconButton(
-                        onClick = onMoveDown,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("move_down_job_${job.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Move Down",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                // Hold and drag indicator handle
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .pointerInput(job.id) {
+                            detectDragGestures(
+                                onDragStart = { onDragStart() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onDrag(dragAmount.y)
+                                },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragCancel() }
+                            )
+                        }
+                        .testTag("drag_handle_job_${job.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DragIndicator,
+                        contentDescription = "Hold and drag to reorder",
+                        tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
 
                 // Options Menu
@@ -1720,46 +1855,6 @@ private fun JobItemCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
-                        if (canMoveUp) {
-                            DropdownMenuItem(
-                                text = { Text("Move to Top") },
-                                leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onMoveToTop()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Move Up") },
-                                leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onMoveUp()
-                                }
-                            )
-                        }
-                        if (canMoveDown) {
-                            DropdownMenuItem(
-                                text = { Text("Move Down") },
-                                leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onMoveDown()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Move to Bottom") },
-                                leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onMoveToBottom()
-                                }
-                            )
-                        }
-                        if (canMoveUp || canMoveDown) {
-                            HorizontalDivider()
-                        }
-
                         DropdownMenuItem(
                             text = { Text("Edit Job Details") },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
@@ -2077,14 +2172,15 @@ private fun JobItemCard(
  */
 @Composable
 private fun CompactJobItemRow(
+    modifier: Modifier = Modifier,
     jobWithStats: JobWithStats,
     rankInGroup: Int = 1,
-    canMoveUp: Boolean = false,
-    canMoveDown: Boolean = false,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {},
-    onMoveToTop: () -> Unit = {},
-    onMoveToBottom: () -> Unit = {},
+    isDragging: Boolean = false,
+    dragOffsetY: Float = 0f,
+    onDragStart: () -> Unit = {},
+    onDrag: (Float) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
     onSetAlarm: () -> Unit = {},
     onClearAlarm: () -> Unit = {},
     onClick: () -> Unit,
@@ -2106,16 +2202,49 @@ private fun CompactJobItemRow(
     val recency = calculateJobLogRecency(job.status, latestLogMillis)
     val (cardBg, cardBorder) = getJobCardColors(recency)
 
+    val elevation by animateDpAsState(
+        targetValue = if (isDragging) 8.dp else 1.dp,
+        label = "compactDragElevation"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (isDragging) 1.02f else 1.0f,
+        label = "compactDragScale"
+    )
+    val draggingBorder = if (isDragging) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+    } else {
+        cardBorder
+    }
+
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .zIndex(if (isDragging) 10f else 1f)
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffsetY else 0f
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = elevation.toPx()
+            }
+            .pointerInput(job.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { onDragStart() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDrag(dragAmount.y)
+                    },
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragCancel() }
+                )
+            }
             .clickable(onClick = onClick)
             .testTag("compact_job_item_${job.id}"),
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
-            containerColor = cardBg
+            containerColor = if (isDragging) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f) else cardBg
         ),
-        border = cardBorder
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+        border = draggingBorder
     ) {
         Row(
             modifier = Modifier
@@ -2178,37 +2307,30 @@ private fun CompactJobItemRow(
                 }
             }
 
-            // Inline Move buttons for quick rank adjustments
-            if (canMoveUp) {
-                IconButton(
-                    onClick = onMoveUp,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("compact_move_up_${job.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowUp,
-                        contentDescription = "Move Up",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            if (canMoveDown) {
-                IconButton(
-                    onClick = onMoveDown,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("compact_move_down_${job.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Move Down",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+            // Hold and drag indicator handle
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .pointerInput(job.id) {
+                        detectDragGestures(
+                            onDragStart = { onDragStart() },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                onDrag(dragAmount.y)
+                            },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragCancel() }
+                        )
+                    }
+                    .testTag("compact_drag_handle_${job.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DragIndicator,
+                    contentDescription = "Hold and drag to reorder",
+                    tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
             // Options Menu
@@ -2229,46 +2351,6 @@ private fun CompactJobItemRow(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false }
                 ) {
-                    if (canMoveUp) {
-                        DropdownMenuItem(
-                            text = { Text("Move to Top") },
-                            leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onMoveToTop()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Move Up") },
-                            leadingIcon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onMoveUp()
-                            }
-                        )
-                    }
-                    if (canMoveDown) {
-                        DropdownMenuItem(
-                            text = { Text("Move Down") },
-                            leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onMoveDown()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Move to Bottom") },
-                            leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onMoveToBottom()
-                            }
-                        )
-                    }
-                    if (canMoveUp || canMoveDown) {
-                        HorizontalDivider()
-                    }
-
                     DropdownMenuItem(
                         text = { Text("Edit Job Details") },
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
