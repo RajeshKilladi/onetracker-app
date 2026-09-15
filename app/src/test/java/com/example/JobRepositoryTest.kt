@@ -461,4 +461,126 @@ class JobRepositoryTest {
         val isStaleRed = (now - eightDaysAgo) > sevenDaysMillis
         assertTrue("Entry logged 8 days ago should be in the red (>7 days) period", isStaleRed)
     }
+
+    @Test
+    fun `all status transitions update database state and create required logs correctly`() = runBlocking {
+        val jobId = repository.createJob(
+            title = "All Transitions Test Job",
+            companyOrTeam = "Platform",
+            description = "Verifying all transition invariants",
+            status = JobStatus.BACKLOG,
+            priority = JobPriority.MEDIUM,
+            startDateMillis = System.currentTimeMillis(),
+            targetEndDateMillis = null,
+            colorTag = 0,
+            holdDueDate = null
+        )
+
+        // Initial creation log count = 1
+        var expectedLogCount = 1
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 1. Backlog -> In Progress (1 log)
+        repository.changeJobStatus(jobId, JobStatus.BACKLOG, JobStatus.IN_PROGRESS)
+        expectedLogCount += 1
+        var job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.IN_PROGRESS.name, job.status)
+        assertNull(job.completedDateMillis)
+        assertNull(job.holdDueDate)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 2. In Progress -> On Hold (2 logs)
+        val holdDate1 = System.currentTimeMillis() + 86400000L
+        repository.changeJobStatus(jobId, JobStatus.IN_PROGRESS, JobStatus.ON_HOLD, "Waiting on API team", holdDate1)
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.ON_HOLD.name, job.status)
+        assertEquals(holdDate1, job.holdDueDate)
+        assertNull(job.completedDateMillis)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 3. On Hold -> In Progress (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.ON_HOLD, JobStatus.IN_PROGRESS, "API team delivered")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.IN_PROGRESS.name, job.status)
+        assertNull(job.holdDueDate)
+        assertNull(job.completedDateMillis)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 4. In Progress -> Completed (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.IN_PROGRESS, JobStatus.COMPLETED, "Work finished successfully")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.COMPLETED.name, job.status)
+        assertNotNull(job.completedDateMillis)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 5. Completed -> In Progress (Reopen) (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.COMPLETED, JobStatus.IN_PROGRESS, "Bug found, reopening")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.IN_PROGRESS.name, job.status)
+        assertNull(job.completedDateMillis)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 6. In Progress -> Backlog (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.IN_PROGRESS, JobStatus.BACKLOG, "Deprioritized for now")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.BACKLOG.name, job.status)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 7. Backlog -> On Hold (2 logs)
+        val holdDate2 = System.currentTimeMillis() + 172800000L
+        repository.changeJobStatus(jobId, JobStatus.BACKLOG, JobStatus.ON_HOLD, "Awaiting approval", holdDate2)
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.ON_HOLD.name, job.status)
+        assertEquals(holdDate2, job.holdDueDate)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 8. On Hold -> Completed (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.ON_HOLD, JobStatus.COMPLETED, "Completed without extra work")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.COMPLETED.name, job.status)
+        assertNotNull(job.completedDateMillis)
+        assertNull(job.holdDueDate)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 9. Completed -> Backlog (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.COMPLETED, JobStatus.BACKLOG, "Sent back to backlog")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.BACKLOG.name, job.status)
+        assertNull(job.completedDateMillis)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 10. Backlog -> Completed (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.BACKLOG, JobStatus.COMPLETED, "Done directly")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.COMPLETED.name, job.status)
+        assertNotNull(job.completedDateMillis)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 11. Completed -> On Hold (2 logs)
+        val holdDate3 = System.currentTimeMillis() + 86400000L
+        repository.changeJobStatus(jobId, JobStatus.COMPLETED, JobStatus.ON_HOLD, "Put on hold after review", holdDate3)
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.ON_HOLD.name, job.status)
+        assertNull(job.completedDateMillis)
+        assertEquals(holdDate3, job.holdDueDate)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+
+        // 12. On Hold -> Backlog (2 logs)
+        repository.changeJobStatus(jobId, JobStatus.ON_HOLD, JobStatus.BACKLOG, "Moved from on hold to backlog")
+        expectedLogCount += 2
+        job = repository.getJobById(jobId).first()!!
+        assertEquals(JobStatus.BACKLOG.name, job.status)
+        assertNull(job.holdDueDate)
+        assertEquals(expectedLogCount, repository.getLogsForJob(jobId).first().size)
+    }
 }

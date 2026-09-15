@@ -57,6 +57,7 @@ A modern, offline-first personal productivity and work-management Android applic
     - **All Other Transitions** (Backlog to On Hold, Backlog to Completed, In Progress to On Hold, In Progress to Completed, On Hold to In Progress, Completed reopens, etc.): Automatically creates **TWO (2) log entries**:
       1. *Log Entry 1*: Captures the reason for moving to the new status (along with the hold due date if placing on hold).
       2. *Log Entry 2*: Captures the explicit status change details (*"Status changed from [Old] to [New]"*).
+    - **Safe Transition Dialog**: Fully safe dialog lifecycle handling across all transitions with auto-focus error tolerance and live database invariant guarantees.
 - **Deliverable Detail & Progress Logs**: Add dated daily progress entries (recording what was done and next steps), view blocker indicators, and inspect complete work history.
 - **Dedicated Notes Tab**: Directly view, search, add, edit, pin, and manage notes linked specifically to a job.
 - **Accidental Dismiss & Unsaved Changes Protection**: Dialogs for creating/editing jobs, tasks, checklists, notes, and progress logs prompt with a "Discard Changes?" confirmation if dismissed while containing unsaved data.

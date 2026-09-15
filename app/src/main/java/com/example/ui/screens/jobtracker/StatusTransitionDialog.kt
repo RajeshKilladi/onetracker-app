@@ -78,7 +78,12 @@ fun StatusTransitionDialog(
     }
 
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        kotlinx.coroutines.delay(150)
+        try {
+            focusRequester.requestFocus()
+        } catch (e: Exception) {
+            // Ignore if view is not attached yet
+        }
     }
 
     AlertDialog(

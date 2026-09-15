@@ -505,7 +505,11 @@ fun JobTrackerScreen(
                 ) {
                     when (groupingOption) {
                         JobGrouping.NONE -> {
-                            val displayedAllJobs = groupJobsMap["ALL"] ?: jobsWithStats
+                            val displayedAllJobs = if (draggingJobId != null && draggingGroupId == "ALL") {
+                                groupJobsMap["ALL"] ?: jobsWithStats
+                            } else {
+                                jobsWithStats
+                            }
                             itemsIndexed(displayedAllJobs, key = { _, it -> it.job.id }) { index, item ->
                                 val isItemDragging = draggingJobId == item.job.id
                                 if (isCompactView) {
@@ -588,7 +592,11 @@ fun JobTrackerScreen(
                             )
 
                             statusGroupConfigs.forEach { group ->
-                                val displayedGroupJobs = groupJobsMap[group.statusKey] ?: group.jobs
+                                val displayedGroupJobs = if (draggingJobId != null && draggingGroupId == group.statusKey) {
+                                    groupJobsMap[group.statusKey] ?: group.jobs
+                                } else {
+                                    group.jobs
+                                }
                                 if (displayedGroupJobs.isNotEmpty()) {
                                     val isGroupExpanded = expandedStatuses.contains(group.statusKey)
                                     item(key = group.headerItemKey) {
