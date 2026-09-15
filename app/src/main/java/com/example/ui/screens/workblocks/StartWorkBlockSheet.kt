@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.model.JobEntity
+import com.example.data.local.model.JobStatus
 import com.example.data.local.model.TaskEntity
 import com.example.data.local.model.TemplateWithCycles
 
@@ -335,13 +336,20 @@ fun StartWorkBlockSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Optional Linking to Deliverable (Job)
+            // Optional Linking to Deliverable (Job) - restricted to IN_PROGRESS status
             Text(
                 text = "Link to Deliverable (Optional)",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(6.dp))
+
+            val inProgressJobs = remember(availableJobs) {
+                availableJobs.filter {
+                    it.status.equals(JobStatus.IN_PROGRESS.name, ignoreCase = true) ||
+                    it.status.equals(JobStatus.IN_PROGRESS.displayName, ignoreCase = true)
+                }
+            }
 
             Box(modifier = Modifier.fillMaxWidth()) {
                 Surface(
@@ -350,13 +358,14 @@ fun StartWorkBlockSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { linkDropdownExpanded = true }
+                        .testTag("work_block_link_deliverable_selector")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        val selectedJob = availableJobs.firstOrNull { it.id == selectedJobId }
+                        val selectedJob = inProgressJobs.firstOrNull { it.id == selectedJobId }
                         val selectedTask = availableTasks.firstOrNull { it.id == selectedTaskId }
 
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -369,7 +378,7 @@ fun StartWorkBlockSheet(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Job: ${selectedJob.title}",
+                                    text = "Deliverable: ${selectedJob.title}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -418,19 +427,32 @@ fun StartWorkBlockSheet(
                         }
                     )
 
-                    if (availableJobs.isNotEmpty()) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "IN-PROGRESS DELIVERABLES",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        onClick = {},
+                        enabled = false
+                    )
+
+                    if (inProgressJobs.isEmpty()) {
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    "DELIVERABLES (JOBS)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
+                                    "No In-Progress Deliverables",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
                             },
                             onClick = {},
                             enabled = false
                         )
-                        availableJobs.take(8).forEach { job ->
+                    } else {
+                        inProgressJobs.forEach { job ->
                             DropdownMenuItem(
                                 leadingIcon = {
                                     Icon(
@@ -447,6 +469,7 @@ fun StartWorkBlockSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
+                                modifier = Modifier.testTag("work_block_deliverable_item_${job.id}"),
                                 onClick = {
                                     selectedJobId = job.id
                                     selectedTaskId = null

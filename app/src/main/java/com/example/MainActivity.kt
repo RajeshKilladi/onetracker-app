@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.alarm.JobAlarmPlayer
 import com.example.alarm.JobAlarmReceiver
+import com.example.data.local.model.JobStatus
 import com.example.ui.navigation.NavDrawerItem
 import com.example.ui.screens.about.AboutScreen
 import com.example.ui.screens.checklists.ChecklistDetailScreen
@@ -650,9 +651,15 @@ fun OneTrackerApp(
 
     // Modal Bottom Sheet for Starting a New Work Block
     if (showStartWorkBlockSheet) {
+        val inProgressJobs = remember(allJobs) {
+            allJobs.filter {
+                it.status.equals(JobStatus.IN_PROGRESS.name, ignoreCase = true) ||
+                it.status.equals(JobStatus.IN_PROGRESS.displayName, ignoreCase = true)
+            }
+        }
         StartWorkBlockSheet(
             templates = workBlockTemplates,
-            availableJobs = allJobs,
+            availableJobs = inProgressJobs,
             availableTasks = allTasksList,
             onDismiss = { showStartWorkBlockSheet = false },
             onStartSession = { templateId, linkedJobId, linkedTaskId ->

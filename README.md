@@ -83,7 +83,7 @@ A modern, offline-first personal productivity and work-management Android applic
   - *Cycle 4*: 24m Focus / 10m Rest
   - *Cycle 5*: 14m Focus / 0m Rest (Session Finishes)
 - **Custom Template Creator**: Create and edit custom 5-cycle templates with live balance validation (120m focus / 30m rest check meter) and unsaved changes confirmation.
-- **Optional Deliverable & Task Linking**: Link active sessions to an existing Job or Task for targeted focus tracking.
+- **Optional In-Progress Deliverable Linking**: Link active sessions to an existing Deliverable (strictly filtered to `IN_PROGRESS` status only; Backlog, On Hold, and Completed deliverables are excluded) for targeted focus tracking.
 - **Dark Candy OLED Focus Canvas**:
   - Immersive near-black canvas (`#0D0D12`) accented with vivid magenta (`#FF2E88`) for Focus and cyan (`#2EE6FF`) for Rest.
   - **Left 5-Cycle Progression Rail**: Live visual badges showing cycle numbers (`1`..`5`) or green completed checkmarks (`✔`). Directly underneath each cycle badge, displays the exact cycle duration with a single clean vertical dividing line: Focus minutes in vivid theme Red/Magenta (`#FF2E88`) on the left and Rest minutes in Green (`#06D6A0`) on the right.
