@@ -135,6 +135,10 @@ A modern, offline-first personal productivity and work-management Android applic
 - **Connect Links**: Quick-launch buttons for LinkedIn, GitHub, and email with one-tap copy to clipboard and browser launch.
 - **App Details**: Information on version and feature scope.
 
+### 🎨 7. Branding & Experience
+- **Custom Adaptive Icon**: Hand-drawn character artwork on pitch-black background with adaptive round/squircle launcher support.
+- **Animated Splash Screen**: Fullscreen pitch-black entrance with gentle scale and fade animations, subtle floating motion, and tap-to-skip. Instant-bypass on alarm notifications.
+
 ---
 
 ## 🛠️ Tech Stack & Architecture

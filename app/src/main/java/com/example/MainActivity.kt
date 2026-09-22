@@ -57,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.alarm.JobAlarmPlayer
@@ -73,6 +76,7 @@ import com.example.ui.screens.jobtracker.JobTrackerViewModel
 import com.example.ui.screens.jobtracker.RingingAlarmDialog
 import com.example.ui.screens.notes.NotesScreen
 import com.example.ui.screens.notes.NotesViewModel
+import com.example.ui.screens.splash.SplashScreen
 import com.example.ui.screens.tasks.TasksScreen
 import com.example.ui.screens.tasks.TasksViewModel
 import com.example.ui.screens.workblocks.ActiveWorkBlockScreen
@@ -101,15 +105,32 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                OneTrackerApp(
-                    checklistsViewModel = checklistsViewModel,
-                    tasksViewModel = tasksViewModel,
-                    jobTrackerViewModel = jobTrackerViewModel,
-                    notesViewModel = notesViewModel,
-                    workBlockHistoryViewModel = workBlockHistoryViewModel,
-                    activeWorkBlockViewModel = activeWorkBlockViewModel,
-                    workBlockTemplateViewModel = workBlockTemplateViewModel
-                )
+                val hasAlarmLaunch = remember {
+                    intent.getLongExtra(JobAlarmReceiver.EXTRA_JOB_ID, -1L) != -1L
+                }
+                var showSplashScreen by rememberSaveable { mutableStateOf(!hasAlarmLaunch) }
+
+                Crossfade(
+                    targetState = showSplashScreen,
+                    animationSpec = tween(durationMillis = 350),
+                    label = "splash_crossfade"
+                ) { isSplash ->
+                    if (isSplash) {
+                        SplashScreen(
+                            onFinish = { showSplashScreen = false }
+                        )
+                    } else {
+                        OneTrackerApp(
+                            checklistsViewModel = checklistsViewModel,
+                            tasksViewModel = tasksViewModel,
+                            jobTrackerViewModel = jobTrackerViewModel,
+                            notesViewModel = notesViewModel,
+                            workBlockHistoryViewModel = workBlockHistoryViewModel,
+                            activeWorkBlockViewModel = activeWorkBlockViewModel,
+                            workBlockTemplateViewModel = workBlockTemplateViewModel
+                        )
+                    }
+                }
             }
         }
     }
