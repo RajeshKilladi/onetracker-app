@@ -1,12 +1,14 @@
-const CACHE_NAME = 'one-tracker-pwa-v1';
+const CACHE_NAME = 'one-tracker-pwa-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './db.js',
+  './features.js',
   './app.js',
   './manifest.webmanifest',
-  './assets/icon.jpg'
+  './assets/icon.jpg',
+  './assets/profile.jpg'
 ];
 
 self.addEventListener('install', (event) => {

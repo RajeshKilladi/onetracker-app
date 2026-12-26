@@ -5,46 +5,36 @@
   const Store = window.JobStore;
 
   const PLACEHOLDER_INFO = {
-    notes: {
-      title: 'Notes',
-      subtitle: 'Standalone & linked memos',
-      description: 'This section is a placeholder for now. Once Job Tracker works smoothly for you, we can build Notes next.',
-      icon: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>'
-    },
-    checklists: {
-      title: 'Checklists',
-      subtitle: 'Reusable & repeatable lists',
-      description: 'This section is a placeholder for now. We will add reusable checklists after Job Tracker is ready.',
-      icon: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>'
-    },
     work_blocks: {
       title: 'Work Blocks',
       subtitle: '150-min 5-cycle focus timer',
       description: 'This section is a placeholder for now. We will add focus sessions and linking to In Progress jobs in a later step.',
       icon: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
-    },
-    about_me: {
-      title: 'About Me',
-      subtitle: 'Profile & contact links',
-      description: 'This section is a placeholder for now. Profile details and links will be added once Job Tracker is finalized.',
-      icon: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
     }
   };
 
   const state = {
     currentNav: 'job_tracker',
     selectedJobId: null,
+    selectedChecklistId: null,
     detailTab: 'timeline',
     filterStatus: 'ALL',
     searchQuery: '',
+    noteFilter: 'ALL',
+    noteSort: 'UPDATED',
+    noteSearch: '',
     prefs: Store.getPrefs(),
     jobs: [],
     logs: [],
+    notes: [],
+    checklists: [],
+    checklistItems: [],
     dueReminderJobId: null,
     toastTimer: null
   };
 
   const els = {};
+  let features = null;
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -93,6 +83,8 @@
     els.drawer = document.getElementById('nav-drawer');
     els.drawerBackdrop = document.getElementById('drawer-backdrop');
     els.drawerActiveBadge = document.getElementById('drawer-active-badge');
+    els.drawerNotesBadge = document.getElementById('drawer-notes-badge');
+    els.drawerChecklistsBadge = document.getElementById('drawer-checklists-badge');
     els.storageStatus = document.getElementById('storage-status');
     els.btnNavLeft = document.getElementById('btn-nav-left');
     els.iconMenu = document.getElementById('icon-menu');
@@ -109,12 +101,16 @@
     els.btnReminderDismiss = document.getElementById('btn-reminder-dismiss');
     els.viewTracker = document.getElementById('view-job-tracker');
     els.viewDetail = document.getElementById('view-job-detail');
+    els.viewNotes = document.getElementById('view-notes');
+    els.viewChecklists = document.getElementById('view-checklists');
+    els.viewAbout = document.getElementById('view-about');
     els.viewPlaceholder = document.getElementById('view-placeholder');
     els.summaryCards = document.getElementById('summary-cards');
     els.searchInput = document.getElementById('search-input');
     els.btnClearSearch = document.getElementById('btn-clear-search');
     els.jobsContainer = document.getElementById('jobs-container');
     els.fab = document.getElementById('fab-add-job');
+    els.fabLabel = document.getElementById('fab-label');
     els.modalRoot = document.getElementById('modal-root');
     els.modalDialog = document.getElementById('modal-dialog');
     els.toast = document.getElementById('toast');
@@ -148,17 +144,38 @@
 
   async function refreshData() {
     const reverted = await Store.checkAndRevertOverdueOnHoldJobs();
-    const [jobs, logs] = await Promise.all([Store.getAllJobs(), Store.getAllLogs()]);
+    const [jobs, logs, notes, checklists, checklistItems] = await Promise.all([
+      Store.getAllJobs(),
+      Store.getAllLogs(),
+      Store.getAllNotes(),
+      Store.getAllChecklists(),
+      Store.getAllChecklistItems()
+    ]);
     state.jobs = jobs;
     state.logs = logs;
+    state.notes = notes;
+    state.checklists = checklists;
+    state.checklistItems = checklistItems;
     if (reverted > 0) {
       showToast(`${reverted} overdue On Hold job${reverted > 1 ? 's' : ''} moved back to Backlog.`);
     }
     if (state.selectedJobId && !jobs.some((j) => j.id === state.selectedJobId)) {
       state.selectedJobId = null;
     }
+    if (state.selectedChecklistId && !checklists.some((c) => c.id === state.selectedChecklistId)) {
+      state.selectedChecklistId = null;
+    }
     checkDueReminders();
     render();
+  }
+
+  function openJobById(jobId) {
+    if (!state.jobs.some((j) => j.id === jobId)) return;
+    state.currentNav = 'job_tracker';
+    state.selectedJobId = jobId;
+    state.detailTab = 'timeline';
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function checkDueReminders() {
@@ -216,39 +233,96 @@
   }
 
   function render() {
-    // Drawer active item & badge
+    // Drawer active item & badges
     document.querySelectorAll('.drawer-item').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.nav === state.currentNav);
     });
     const activeCount = state.jobs.filter((j) => j.status === 'IN_PROGRESS' || j.status === 'ON_HOLD').length;
     els.drawerActiveBadge.textContent = String(activeCount);
     els.drawerActiveBadge.hidden = activeCount === 0;
+    els.drawerNotesBadge.textContent = String(state.notes.length);
+    els.drawerNotesBadge.hidden = state.notes.length === 0;
+    els.drawerChecklistsBadge.textContent = String(state.checklists.length);
+    els.drawerChecklistsBadge.hidden = state.checklists.length === 0;
 
     els.btnToggleCompact.classList.toggle('is-active', Boolean(state.prefs.compactView));
     els.btnToggleGroup.classList.toggle('is-active', Boolean(state.prefs.groupByStatus));
 
-    const isJobTracker = state.currentNav === 'job_tracker';
-    const isDetail = isJobTracker && state.selectedJobId !== null;
+    const nav = state.currentNav;
+    const isJobTracker = nav === 'job_tracker';
+    const isJobDetail = isJobTracker && state.selectedJobId !== null;
+    const isNotes = nav === 'notes';
+    const isChecklists = nav === 'checklists';
+    const isChecklistDetail = isChecklists && state.selectedChecklistId !== null;
+    const isAbout = nav === 'about_me';
+    const isPlaceholder = !isJobTracker && !isNotes && !isChecklists && !isAbout;
+    const showBack = isJobDetail || isChecklistDetail;
 
-    els.viewTracker.hidden = !isJobTracker || isDetail;
-    els.viewDetail.hidden = !isDetail;
-    els.viewPlaceholder.hidden = isJobTracker;
-    els.fab.hidden = !isJobTracker || isDetail;
-    els.topActions.hidden = !isJobTracker || isDetail;
+    els.viewTracker.hidden = !isJobTracker || isJobDetail;
+    els.viewDetail.hidden = !isJobDetail;
+    els.viewNotes.hidden = !isNotes;
+    els.viewChecklists.hidden = !isChecklists;
+    els.viewAbout.hidden = !isAbout;
+    els.viewPlaceholder.hidden = !isPlaceholder;
+    els.topActions.hidden = !isJobTracker || isJobDetail;
 
-    els.iconMenu.style.display = isDetail ? 'none' : '';
-    els.iconBack.style.display = isDetail ? '' : 'none';
-    els.btnNavLeft.setAttribute('aria-label', isDetail ? 'Back to Job Tracker' : 'Open menu');
+    els.iconMenu.style.display = showBack ? 'none' : '';
+    els.iconBack.style.display = showBack ? '' : 'none';
+    els.btnNavLeft.setAttribute('aria-label', showBack ? 'Go back' : 'Open menu');
 
-    if (!isJobTracker) {
-      const info = PLACEHOLDER_INFO[state.currentNav] || PLACEHOLDER_INFO.notes;
+    // FAB config per screen
+    if (isJobTracker && !isJobDetail) {
+      els.fab.hidden = false;
+      els.fabLabel.textContent = 'New Job';
+      els.fab.setAttribute('aria-label', 'Add new job');
+    } else if (isNotes) {
+      els.fab.hidden = false;
+      els.fabLabel.textContent = 'New Note';
+      els.fab.setAttribute('aria-label', 'Add new note');
+    } else if (isChecklists && !isChecklistDetail) {
+      els.fab.hidden = false;
+      els.fabLabel.textContent = 'New List';
+      els.fab.setAttribute('aria-label', 'Add new checklist');
+    } else {
+      els.fab.hidden = true;
+    }
+
+    if (isNotes) {
+      els.topTitle.textContent = 'Notes';
+      els.topSubtitle.textContent = `${state.notes.length} note${state.notes.length === 1 ? '' : 's'} • Saved locally`;
+      features.renderNotesView();
+      return;
+    }
+
+    if (isChecklists) {
+      if (isChecklistDetail) {
+        const cl = state.checklists.find((c) => c.id === state.selectedChecklistId);
+        els.topTitle.textContent = cl ? cl.title : 'Checklist';
+        els.topSubtitle.textContent = 'Reusable checklist';
+      } else {
+        els.topTitle.textContent = 'Checklists';
+        els.topSubtitle.textContent = `${state.checklists.length} list${state.checklists.length === 1 ? '' : 's'} • Saved locally`;
+      }
+      features.renderChecklistsView();
+      return;
+    }
+
+    if (isAbout) {
+      els.topTitle.textContent = 'About Me';
+      els.topSubtitle.textContent = 'Rajesh Killadi • One Tracker';
+      features.renderAboutView();
+      return;
+    }
+
+    if (isPlaceholder) {
+      const info = PLACEHOLDER_INFO[nav] || PLACEHOLDER_INFO.work_blocks;
       els.topTitle.textContent = info.title;
       els.topSubtitle.textContent = info.subtitle;
       renderPlaceholder(info);
       return;
     }
 
-    if (isDetail) {
+    if (isJobDetail) {
       const job = state.jobs.find((j) => j.id === state.selectedJobId);
       els.topTitle.textContent = job ? job.title : 'Job Details';
       els.topSubtitle.textContent = job ? Store.STATUS_META[job.status].label : '';
@@ -499,6 +573,19 @@
           </div>
         </div>
         ${job.description ? `<div class="log-card" style="margin-top:12px"><div class="info-tile-label" style="margin-bottom:4px">Description</div><p class="log-summary">${escapeHtml(job.description)}</p></div>` : ''}
+        <div class="log-composer-row" style="margin-top:16px">
+          <strong>Linked Notes (${state.notes.filter((n) => n.linkedJobId === job.id).length})</strong>
+          <button id="btn-add-job-note" class="btn btn-tonal btn-sm" type="button">+ Add Note</button>
+        </div>
+        ${(() => {
+          const linked = state.notes.filter((n) => n.linkedJobId === job.id);
+          if (!linked.length) return '<div class="modal-note">No notes linked to this job yet.</div>';
+          return linked.map((n) => `
+            <div class="note-card" data-open-note-id="${n.id}" style="margin-bottom:8px">
+              <div class="note-card-title">${escapeHtml(n.title || 'Untitled Note')}</div>
+              ${n.content ? `<p class="note-card-content">${escapeHtml(n.content)}</p>` : ''}
+            </div>`).join('');
+        })()}
       `;
     }
 
@@ -560,6 +647,16 @@
 
     const addLogBtn = document.getElementById('btn-add-log');
     if (addLogBtn) addLogBtn.addEventListener('click', () => openLogModal(job, null));
+
+    const addJobNoteBtn = document.getElementById('btn-add-job-note');
+    if (addJobNoteBtn) addJobNoteBtn.addEventListener('click', () => features.openNoteModal(null, job.id));
+
+    els.viewDetail.querySelectorAll('[data-open-note-id]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const note = state.notes.find((n) => n.id === Number(card.dataset.openNoteId));
+        if (note) features.openNoteModal(note, job.id);
+      });
+    });
 
     els.viewDetail.querySelectorAll('[data-edit-log]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -932,13 +1029,20 @@
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      if (!confirm(`Import ${parsed.jobs?.length ?? 0} jobs and ${parsed.jobLogs?.length ?? 0} logs? This replaces current data on this device.`)) {
+      const jobsN = parsed.jobs?.length ?? 0;
+      const logsN = parsed.jobLogs?.length ?? 0;
+      const notesN = parsed.notes?.length ?? 0;
+      const clN = parsed.checklists?.length ?? 0;
+      const summary = Array.isArray(parsed.notes) || Array.isArray(parsed.checklists)
+        ? `${jobsN} jobs, ${logsN} logs, ${notesN} notes, and ${clN} checklists`
+        : `${jobsN} jobs and ${logsN} logs`;
+      if (!confirm(`Import ${summary}? This replaces current data on this device.`)) {
         return;
       }
       const res = await Store.importBackup(parsed);
       state.prefs = Store.getPrefs();
       closeDrawer();
-      showToast(`Imported ${res.jobs} jobs & ${res.logs} logs`);
+      showToast(`Imported ${res.jobs} jobs, ${res.notes} notes & ${res.checklists} lists`);
       await refreshData();
     } catch {
       showToast('Invalid backup JSON file');
@@ -951,6 +1055,9 @@
     els.btnNavLeft.addEventListener('click', () => {
       if (state.currentNav === 'job_tracker' && state.selectedJobId !== null) {
         state.selectedJobId = null;
+        render();
+      } else if (state.currentNav === 'checklists' && state.selectedChecklistId !== null) {
+        state.selectedChecklistId = null;
         render();
       } else {
         openDrawer();
@@ -966,6 +1073,7 @@
       btn.addEventListener('click', () => {
         state.currentNav = btn.dataset.nav;
         state.selectedJobId = null;
+        state.selectedChecklistId = null;
         closeDrawer();
         render();
       });
@@ -999,7 +1107,15 @@
       els.searchInput.focus();
     });
 
-    els.fab.addEventListener('click', () => openJobModal(null));
+    els.fab.addEventListener('click', () => {
+      if (state.currentNav === 'notes') {
+        features.openNoteModal(null);
+      } else if (state.currentNav === 'checklists') {
+        features.openChecklistModal(null);
+      } else {
+        openJobModal(null);
+      }
+    });
     els.btnExport.addEventListener('click', handleExportBackup);
     els.btnImport.addEventListener('click', () => els.inputImport.click());
     els.inputImport.addEventListener('change', () => handleImportBackup(els.inputImport.files[0]));
@@ -1022,6 +1138,17 @@
 
   async function init() {
     cacheElements();
+    features = window.OneTrackerFeatures.createFeatures({
+      state,
+      els,
+      escapeHtml,
+      showToast,
+      openModal,
+      closeModal,
+      refreshData,
+      render,
+      openJobById
+    });
     bindEvents();
 
     const persisted = await Store.requestPersistence();

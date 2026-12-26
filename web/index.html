@@ -61,9 +61,9 @@
         </span>
         <span class="drawer-item-text">
           <span class="drawer-item-title">Notes</span>
-          <span class="drawer-item-sub">Coming soon</span>
+          <span class="drawer-item-sub">Standalone &amp; linked memos</span>
         </span>
-        <span class="drawer-pill">Soon</span>
+        <span id="drawer-notes-badge" class="drawer-badge" hidden>0</span>
       </button>
 
       <button class="drawer-item" data-nav="checklists" type="button">
@@ -72,9 +72,9 @@
         </span>
         <span class="drawer-item-text">
           <span class="drawer-item-title">Checklists</span>
-          <span class="drawer-item-sub">Coming soon</span>
+          <span class="drawer-item-sub">Reusable &amp; repeatable lists</span>
         </span>
-        <span class="drawer-pill">Soon</span>
+        <span id="drawer-checklists-badge" class="drawer-badge" hidden>0</span>
       </button>
 
       <button class="drawer-item" data-nav="work_blocks" type="button">
@@ -94,9 +94,8 @@
         </span>
         <span class="drawer-item-text">
           <span class="drawer-item-title">About Me</span>
-          <span class="drawer-item-sub">Coming soon</span>
+          <span class="drawer-item-sub">Profile &amp; contact links</span>
         </span>
-        <span class="drawer-pill">Soon</span>
       </button>
     </nav>
 
@@ -175,14 +174,23 @@
       <!-- JOB DETAIL VIEW -->
       <section id="view-job-detail" class="view" hidden></section>
 
-      <!-- PLACEHOLDER VIEW FOR OTHER 4 FEATURES -->
+      <!-- NOTES VIEW -->
+      <section id="view-notes" class="view" hidden></section>
+
+      <!-- CHECKLISTS VIEW -->
+      <section id="view-checklists" class="view" hidden></section>
+
+      <!-- ABOUT ME VIEW -->
+      <section id="view-about" class="view" hidden></section>
+
+      <!-- PLACEHOLDER VIEW (Work Blocks) -->
       <section id="view-placeholder" class="view" hidden></section>
     </main>
 
-    <!-- Floating Action Button (shown on Job Tracker list) -->
-    <button id="fab-add-job" class="fab" type="button" aria-label="Add job">
+    <!-- Floating Action Button -->
+    <button id="fab-add-job" class="fab" type="button" aria-label="Add new item">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      <span>New Job</span>
+      <span id="fab-label">New Job</span>
     </button>
   </div>
 
@@ -195,6 +203,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="./db.js"></script>
+  <script src="./features.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

@@ -3,9 +3,12 @@
   'use strict';
 
   const DB_NAME = 'one_tracker_web_db';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORE_JOBS = 'jobs';
   const STORE_LOGS = 'job_logs';
+  const STORE_NOTES = 'notes';
+  const STORE_CHECKLISTS = 'checklists';
+  const STORE_CHECKLIST_ITEMS = 'checklist_items';
   const PREFS_KEY = 'one_tracker_prefs_v1';
 
   let dbPromise = null;
@@ -26,6 +29,17 @@
         if (!db.objectStoreNames.contains(STORE_LOGS)) {
           const logs = db.createObjectStore(STORE_LOGS, { keyPath: 'id', autoIncrement: true });
           logs.createIndex('jobId', 'jobId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_NOTES)) {
+          const notes = db.createObjectStore(STORE_NOTES, { keyPath: 'id', autoIncrement: true });
+          notes.createIndex('linkedJobId', 'linkedJobId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_CHECKLISTS)) {
+          db.createObjectStore(STORE_CHECKLISTS, { keyPath: 'id', autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains(STORE_CHECKLIST_ITEMS)) {
+          const items = db.createObjectStore(STORE_CHECKLIST_ITEMS, { keyPath: 'id', autoIncrement: true });
+          items.createIndex('checklistId', 'checklistId', { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -300,12 +314,17 @@
     async deleteJob(jobId) {
       const id = Number(jobId);
       const db = await openDB();
-      const tx = db.transaction([STORE_JOBS, STORE_LOGS], 'readwrite');
+      const tx = db.transaction([STORE_JOBS, STORE_LOGS, STORE_NOTES], 'readwrite');
       tx.objectStore(STORE_JOBS).delete(id);
       const logsIdx = tx.objectStore(STORE_LOGS).index('jobId');
       const logs = await reqToPromise(logsIdx.getAllKeys(IDBKeyRange.only(id)));
       const logStore = tx.objectStore(STORE_LOGS);
       logs.forEach((key) => logStore.delete(key));
+
+      // Mirror Room SET_NULL: preserve notes as standalone when a job is deleted
+      const noteStore = tx.objectStore(STORE_NOTES);
+      const linkedNotes = await reqToPromise(noteStore.index('linkedJobId').getAll(IDBKeyRange.only(id)));
+      linkedNotes.forEach((note) => noteStore.put({ ...note, linkedJobId: null }));
       await txDone(tx);
     },
 
@@ -428,15 +447,212 @@
       await this.updateJob(job);
     },
 
+    // ---- Notes CRUD ----
+    async getAllNotes() {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NOTES, 'readonly');
+      return reqToPromise(tx.objectStore(STORE_NOTES).getAll());
+    },
+
+    async createNote(data) {
+      const now = Date.now();
+      const note = {
+        title: String(data.title || '').trim(),
+        content: String(data.content || '').trim(),
+        colorTag: data.colorTag === null || data.colorTag === undefined ? null : Number(data.colorTag),
+        isPinned: Boolean(data.isPinned),
+        linkedJobId: data.linkedJobId ? Number(data.linkedJobId) : null,
+        createdAt: now,
+        updatedAt: now
+      };
+      const db = await openDB();
+      const tx = db.transaction(STORE_NOTES, 'readwrite');
+      const id = await reqToPromise(tx.objectStore(STORE_NOTES).add(note));
+      await txDone(tx);
+      return id;
+    },
+
+    async updateNote(note) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NOTES, 'readwrite');
+      await reqToPromise(tx.objectStore(STORE_NOTES).put({
+        ...note,
+        title: String(note.title || '').trim(),
+        content: String(note.content || '').trim(),
+        colorTag: note.colorTag === null || note.colorTag === undefined ? null : Number(note.colorTag),
+        isPinned: Boolean(note.isPinned),
+        linkedJobId: note.linkedJobId ? Number(note.linkedJobId) : null,
+        updatedAt: Date.now()
+      }));
+      await txDone(tx);
+    },
+
+    async toggleNotePin(noteId, nextPinned) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NOTES, 'readwrite');
+      const store = tx.objectStore(STORE_NOTES);
+      const note = await reqToPromise(store.get(Number(noteId)));
+      if (note) {
+        note.isPinned = Boolean(nextPinned);
+        note.updatedAt = Date.now();
+        store.put(note);
+      }
+      await txDone(tx);
+    },
+
+    async deleteNote(noteId) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NOTES, 'readwrite');
+      tx.objectStore(STORE_NOTES).delete(Number(noteId));
+      await txDone(tx);
+    },
+
+    // ---- Checklists CRUD ----
+    async getAllChecklists() {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLISTS, 'readonly');
+      return reqToPromise(tx.objectStore(STORE_CHECKLISTS).getAll());
+    },
+
+    async getAllChecklistItems() {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readonly');
+      return reqToPromise(tx.objectStore(STORE_CHECKLIST_ITEMS).getAll());
+    },
+
+    async createChecklist(data) {
+      const checklist = {
+        title: String(data.title || '').trim(),
+        description: String(data.description || '').trim(),
+        colorTag: Number.isInteger(data.colorTag) ? data.colorTag : 0,
+        createdAt: Date.now()
+      };
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLISTS, 'readwrite');
+      const id = await reqToPromise(tx.objectStore(STORE_CHECKLISTS).add(checklist));
+      await txDone(tx);
+      return id;
+    },
+
+    async updateChecklist(checklist) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLISTS, 'readwrite');
+      await reqToPromise(tx.objectStore(STORE_CHECKLISTS).put({
+        ...checklist,
+        title: String(checklist.title || '').trim(),
+        description: String(checklist.description || '').trim(),
+        colorTag: Number.isInteger(checklist.colorTag) ? checklist.colorTag : 0
+      }));
+      await txDone(tx);
+    },
+
+    async deleteChecklist(checklistId) {
+      const id = Number(checklistId);
+      const db = await openDB();
+      const tx = db.transaction([STORE_CHECKLISTS, STORE_CHECKLIST_ITEMS], 'readwrite');
+      tx.objectStore(STORE_CHECKLISTS).delete(id);
+      const itemStore = tx.objectStore(STORE_CHECKLIST_ITEMS);
+      const keys = await reqToPromise(itemStore.index('checklistId').getAllKeys(IDBKeyRange.only(id)));
+      keys.forEach((k) => itemStore.delete(k));
+      await txDone(tx);
+    },
+
+    async addChecklistItem(checklistId, text, position = 0) {
+      const item = {
+        checklistId: Number(checklistId),
+        text: String(text || '').trim(),
+        isChecked: false,
+        position: Number(position) || 0,
+        createdAt: Date.now()
+      };
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      const id = await reqToPromise(tx.objectStore(STORE_CHECKLIST_ITEMS).add(item));
+      await txDone(tx);
+      return id;
+    },
+
+    async updateChecklistItem(item) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      await reqToPromise(tx.objectStore(STORE_CHECKLIST_ITEMS).put({
+        ...item,
+        text: String(item.text || '').trim()
+      }));
+      await txDone(tx);
+    },
+
+    async toggleChecklistItem(itemId, isChecked) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      const store = tx.objectStore(STORE_CHECKLIST_ITEMS);
+      const item = await reqToPromise(store.get(Number(itemId)));
+      if (item) {
+        item.isChecked = Boolean(isChecked);
+        store.put(item);
+      }
+      await txDone(tx);
+    },
+
+    async deleteChecklistItem(itemId) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      tx.objectStore(STORE_CHECKLIST_ITEMS).delete(Number(itemId));
+      await txDone(tx);
+    },
+
+    async reorderChecklistItems(orderedIds) {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      const store = tx.objectStore(STORE_CHECKLIST_ITEMS);
+      for (let i = 0; i < orderedIds.length; i++) {
+        const item = await reqToPromise(store.get(Number(orderedIds[i])));
+        if (item) {
+          item.position = i;
+          store.put(item);
+        }
+      }
+      await txDone(tx);
+    },
+
+    async setAllChecklistItemsChecked(checklistId, checked) {
+      const id = Number(checklistId);
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      const store = tx.objectStore(STORE_CHECKLIST_ITEMS);
+      const items = await reqToPromise(store.index('checklistId').getAll(IDBKeyRange.only(id)));
+      items.forEach((item) => store.put({ ...item, isChecked: Boolean(checked) }));
+      await txDone(tx);
+    },
+
+    async deleteCompletedChecklistItems(checklistId) {
+      const id = Number(checklistId);
+      const db = await openDB();
+      const tx = db.transaction(STORE_CHECKLIST_ITEMS, 'readwrite');
+      const store = tx.objectStore(STORE_CHECKLIST_ITEMS);
+      const items = await reqToPromise(store.index('checklistId').getAll(IDBKeyRange.only(id)));
+      items.filter((i) => i.isChecked).forEach((i) => store.delete(i.id));
+      await txDone(tx);
+    },
+
     async exportBackup() {
-      const [jobs, jobLogs] = await Promise.all([this.getAllJobs(), this.getAllLogs()]);
+      const [jobs, jobLogs, notes, checklists, checklistItems] = await Promise.all([
+        this.getAllJobs(),
+        this.getAllLogs(),
+        this.getAllNotes(),
+        this.getAllChecklists(),
+        this.getAllChecklistItems()
+      ]);
       return {
         app: 'One Tracker Web',
-        schemaVersion: 1,
+        schemaVersion: 2,
         exportedAt: new Date().toISOString(),
         prefs: this.getPrefs(),
         jobs,
-        jobLogs
+        jobLogs,
+        notes,
+        checklists,
+        checklistItems
       };
     },
 
@@ -444,18 +660,40 @@
       if (!payload || !Array.isArray(payload.jobs) || !Array.isArray(payload.jobLogs)) {
         throw new Error('Invalid backup file format.');
       }
+      const hasV2 = Array.isArray(payload.notes) || Array.isArray(payload.checklists) || Array.isArray(payload.checklistItems);
+      const stores = hasV2
+        ? [STORE_JOBS, STORE_LOGS, STORE_NOTES, STORE_CHECKLISTS, STORE_CHECKLIST_ITEMS]
+        : [STORE_JOBS, STORE_LOGS];
+
       const db = await openDB();
-      const tx = db.transaction([STORE_JOBS, STORE_LOGS], 'readwrite');
+      const tx = db.transaction(stores, 'readwrite');
       const jobStore = tx.objectStore(STORE_JOBS);
       const logStore = tx.objectStore(STORE_LOGS);
       jobStore.clear();
       logStore.clear();
+      payload.jobs.forEach((j) => jobStore.put({ ...j, status: normalizeStatus(j.status) }));
+      payload.jobLogs.forEach((l) => logStore.put(l));
 
-      for (const j of payload.jobs) {
-        jobStore.put({ ...j, status: normalizeStatus(j.status) });
-      }
-      for (const l of payload.jobLogs) {
-        logStore.put(l);
+      let notesCount = 0;
+      let checklistsCount = 0;
+      if (hasV2) {
+        const noteStore = tx.objectStore(STORE_NOTES);
+        const clStore = tx.objectStore(STORE_CHECKLISTS);
+        const itemStore = tx.objectStore(STORE_CHECKLIST_ITEMS);
+        noteStore.clear();
+        clStore.clear();
+        itemStore.clear();
+        if (Array.isArray(payload.notes)) {
+          payload.notes.forEach((n) => noteStore.put(n));
+          notesCount = payload.notes.length;
+        }
+        if (Array.isArray(payload.checklists)) {
+          payload.checklists.forEach((c) => clStore.put(c));
+          checklistsCount = payload.checklists.length;
+        }
+        if (Array.isArray(payload.checklistItems)) {
+          payload.checklistItems.forEach((it) => itemStore.put(it));
+        }
       }
       await txDone(tx);
 
@@ -465,7 +703,12 @@
           compactView: Boolean(payload.prefs.compactView)
         });
       }
-      return { jobs: payload.jobs.length, logs: payload.jobLogs.length };
+      return {
+        jobs: payload.jobs.length,
+        logs: payload.jobLogs.length,
+        notes: notesCount,
+        checklists: checklistsCount
+      };
     }
   };
 
